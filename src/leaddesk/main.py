@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import json
 import os
 import threading
 import time
@@ -14,18 +16,31 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from b2b_leads import __version__
-from b2b_leads.database import (
+from leaddesk import __version__
+from leaddesk.database import (
     LeadFilter,
     LeadRepository,
     create_db_engine,
     resolve_db_path,
+    serialize_investigation,
     serialize_job,
     serialize_lead,
+    serialize_person,
 )
-from b2b_leads.enricher import WebsiteEnricher
-from b2b_leads.exporter import export_leads_csv, export_leads_json, export_leads_xlsx
-from b2b_leads.job_manager import JobManager
+from leaddesk.deep_search import DeepSearchEngine
+from leaddesk.enricher import WebsiteEnricher
+from leaddesk.exporter import (
+    export_investigation_json,
+    export_investigation_xlsx,
+    export_leads_csv,
+    export_leads_json,
+    export_leads_xlsx,
+    export_people_csv,
+    export_people_json,
+    export_people_xlsx,
+)
+from leaddesk.job_manager import JobManager
+from leaddesk.people_finder import PeopleFinder
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -72,6 +87,40 @@ class UpdateSettingsRequest(BaseModel):
     default_headless: bool | None = None
 
 
+class PeopleLookupRequest(BaseModel):
+    full_name: str = ""
+    username: str = ""
+    email: str = ""
+    domain: str = ""
+    company: str = ""
+    city: str = ""
+    check_mx: bool = True
+
+
+class SavePersonRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=200)
+    username: str = ""
+    role: str = ""
+    company: str = ""
+    location: str = ""
+    primary_email: str = ""
+    email_mx_valid: bool | None = None
+    website_url: str = ""
+    bio: str = ""
+    profiles: list[dict] = Field(default_factory=list)
+    notes: str = ""
+
+
+class UpdatePersonMetaRequest(BaseModel):
+    is_starred: bool | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class DeepSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+    mode: str = Field(default="auto")
+
+
 def create_app(db_path: str | Path | None = None) -> FastAPI:
     resolved_path = resolve_db_path(db_path)
     engine = create_db_engine(resolved_path)
@@ -93,6 +142,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.middleware("http")
+    async def no_stale_ui_cache(request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
 
     @app.get("/", include_in_schema=False)
     async def serve_dashboard():
@@ -138,7 +196,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=resolved_path.read_bytes(),
             media_type="application/octet-stream",
-            headers={"Content-Disposition": 'attachment; filename="b2b_leads_backup.db"'},
+            headers={"Content-Disposition": 'attachment; filename="leaddesk_backup.db"'},
         )
 
     @app.delete("/api/data/reset")
@@ -250,6 +308,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         min_reviews: int | None,
         limit: int,
         offset: int,
+        sort_by: str = "newest",
     ) -> LeadFilter:
         return LeadFilter(
             job_id=job_id,
@@ -261,6 +320,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             starred_only=starred_only,
             min_rating=min_rating,
             min_reviews=min_reviews,
+            sort_by=sort_by,
             limit=limit,
             offset=offset,
         )
@@ -276,12 +336,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         starred_only: bool = False,
         min_rating: float | None = None,
         min_reviews: int | None = None,
+        sort_by: str = Query(default="newest"),
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
         flt = _build_filter(
             job_id, city, search, has_whatsapp, has_email, no_website, starred_only,
-            min_rating, min_reviews, limit, offset,
+            min_rating, min_reviews, limit, offset, sort_by=sort_by,
         )
         leads, total = repo.query_leads(flt)
         return {
@@ -374,7 +435,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=content,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": 'attachment; filename="data-leads.xlsx"'},
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.xlsx"'},
         )
 
     @app.get("/api/export/csv")
@@ -398,7 +459,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=content,
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="data-leads.csv"'},
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.csv"'},
         )
 
     @app.get("/api/export/json")
@@ -422,7 +483,204 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=content,
             media_type="application/json; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="data-leads.json"'},
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.json"'},
+        )
+
+    @app.post("/api/people/lookup")
+    async def lookup_person_public(payload: PeopleLookupRequest):
+        if not any(
+            [
+                payload.full_name.strip(),
+                payload.username.strip(),
+                payload.email.strip(),
+                payload.domain.strip(),
+            ]
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Isi minimal satu kolom: Nama, Username, Email, atau Domain website.",
+            )
+        settings = repo.get_settings()
+        finder = PeopleFinder(rotate_user_agent=bool(settings.get("rotate_user_agent", True)))
+        return await finder.lookup(
+            full_name=payload.full_name,
+            username=payload.username,
+            email=payload.email,
+            domain=payload.domain,
+            company=payload.company,
+            city=payload.city,
+            check_mx=payload.check_mx,
+        )
+
+    @app.get("/api/people")
+    async def list_people(
+        search: str | None = None,
+        starred_only: bool = False,
+        limit: int = Query(default=200, ge=1, le=1000),
+    ):
+        items = repo.list_people(search=search, starred_only=starred_only, limit=limit)
+        return {"items": [serialize_person(p) for p in items], "total": len(items)}
+
+    @app.post("/api/people", status_code=201)
+    async def save_person(payload: SavePersonRequest):
+        person, created = repo.upsert_person(payload.model_dump())
+        return {"person": serialize_person(person), "created": created, "stats": repo.get_stats()}
+
+    @app.patch("/api/people/{person_id}")
+    async def update_person(person_id: int, payload: UpdatePersonMetaRequest):
+        updated = repo.update_person_meta(
+            person_id=person_id,
+            is_starred=payload.is_starred,
+            notes=payload.notes,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail="Profil tidak ditemukan")
+        return {"person": serialize_person(updated), "stats": repo.get_stats()}
+
+    @app.delete("/api/people/{person_id}")
+    async def delete_person(person_id: int):
+        if not repo.delete_person(person_id):
+            raise HTTPException(status_code=404, detail="Profil tidak ditemukan")
+        return {"deleted": True, "person_id": person_id, "stats": repo.get_stats()}
+
+    @app.get("/api/people/export/xlsx")
+    async def export_people_to_xlsx(search: str | None = None, starred_only: bool = False):
+        items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        return Response(
+            content=export_people_xlsx(items),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.xlsx"'},
+        )
+
+    @app.get("/api/people/export/csv")
+    async def export_people_to_csv(search: str | None = None, starred_only: bool = False):
+        items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        return Response(
+            content=export_people_csv(items),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.csv"'},
+        )
+
+    @app.get("/api/people/export/json")
+    async def export_people_to_json(search: str | None = None, starred_only: bool = False):
+        items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        return Response(
+            content=export_people_json(items),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.json"'},
+        )
+
+    @app.get("/api/search/global")
+    async def global_search(q: str = Query(default="", max_length=120)):
+        query = q.strip()
+        leads, _ = repo.query_leads(LeadFilter(search=query or None, limit=6))
+        people = repo.list_people(search=query or None, limit=6)
+        return {
+            "leads": [serialize_lead(item) for item in leads],
+            "people": [serialize_person(item) for item in people],
+        }
+
+    @app.post("/api/deep/search")
+    async def deep_search(payload: DeepSearchRequest):
+        if not payload.query.strip():
+            raise HTTPException(status_code=422, detail="Kolom pencarian tidak boleh kosong")
+        engine = DeepSearchEngine(repo=repo)
+        result = await engine.investigate(payload.query, mode=payload.mode)
+        saved = repo.save_investigation(result)
+        return {
+            "investigation": serialize_investigation(saved, include_result=False),
+            "result": result,
+        }
+
+    @app.get("/api/deep/stream")
+    async def deep_search_stream(
+        q: str = Query(min_length=1, max_length=300),
+        mode: str = Query(default="auto"),
+    ):
+        if not q.strip():
+            raise HTTPException(status_code=422, detail="Kolom pencarian tidak boleh kosong")
+        queue: asyncio.Queue[dict | None] = asyncio.Queue()
+
+        async def on_progress(stage: str, message: str) -> None:
+            await queue.put({"type": "progress", "stage": stage, "message": message})
+
+        async def runner() -> None:
+            try:
+                engine = DeepSearchEngine(repo=repo)
+                result = await engine.investigate(q, mode=mode, on_progress=on_progress)
+                saved = repo.save_investigation(result)
+                await queue.put(
+                    {
+                        "type": "complete",
+                        "investigation": serialize_investigation(saved, include_result=False),
+                        "result": result,
+                    }
+                )
+            except Exception as exc:
+                await queue.put({"type": "error", "message": str(exc)})
+            finally:
+                await queue.put(None)
+
+        async def event_gen():
+            task = asyncio.create_task(runner())
+            try:
+                while True:
+                    event = await queue.get()
+                    if event is None:
+                        break
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            finally:
+                if not task.done():
+                    task.cancel()
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.get("/api/investigations")
+    async def list_investigations(limit: int = Query(default=30, ge=1, le=100)):
+        items = repo.list_investigations(limit=limit)
+        return {"items": [serialize_investigation(item, include_result=False) for item in items]}
+
+    @app.get("/api/investigations/{inv_id}")
+    async def get_investigation(inv_id: int):
+        inv = repo.get_investigation(inv_id)
+        if not inv:
+            raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        return serialize_investigation(inv, include_result=True)
+
+    @app.delete("/api/investigations/{inv_id}")
+    async def delete_investigation(inv_id: int):
+        if not repo.delete_investigation(inv_id):
+            raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        return {"deleted": True, "id": inv_id}
+
+    @app.get("/api/investigations/{inv_id}/export/xlsx")
+    async def export_inv_xlsx(inv_id: int):
+        inv = repo.get_investigation(inv_id)
+        if not inv:
+            raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        return Response(
+            content=export_investigation_xlsx(inv.result),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="leaddesk-investigasi-{inv_id}.xlsx"'},
+        )
+
+    @app.get("/api/investigations/{inv_id}/export/json")
+    async def export_inv_json(inv_id: int):
+        inv = repo.get_investigation(inv_id)
+        if not inv:
+            raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        return Response(
+            content=export_investigation_json(inv.result),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="leaddesk-investigasi-{inv_id}.json"'},
         )
 
     return app
@@ -441,7 +699,7 @@ def _open_browser_later(url: str) -> None:
 
 def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="python -m b2b_leads",
+        prog="python -m leaddesk",
         description="Jalankan LeadDesk Pribadi di browser lokal.",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Host server lokal (default: 127.0.0.1)")
@@ -451,7 +709,7 @@ def cli(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.db:
-        os.environ["B2B_LEADS_DB_PATH"] = args.db
+        os.environ["LEADDESK_DB_PATH"] = args.db
 
     url = f"http://{args.host}:{args.port}"
     print(f"LeadDesk Pribadi berjalan di {url} (tekan Ctrl+C untuk berhenti)")

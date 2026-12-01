@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import func, or_, text
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
-from b2b_leads.validator import (
+from leaddesk.validator import (
     build_dedupe_key,
     normalize_id_phone,
     normalize_website_url,
@@ -102,6 +102,51 @@ class AppSetting(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class PersonProfile(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    full_name: str = Field(index=True)
+    username: str = Field(default="", index=True)
+    role: str = Field(default="")
+    company: str = Field(default="", index=True)
+    location: str = Field(default="", index=True)
+    primary_email: str = Field(default="", index=True)
+    email_mx_valid: bool | None = Field(default=None)
+    website_url: str = Field(default="")
+    bio: str = Field(default="")
+    profiles_json: str = Field(default="[]")
+    is_starred: bool = Field(default=False, index=True)
+    notes: str = Field(default="")
+    dedupe_key: str = Field(default="", index=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def profiles(self) -> list[dict[str, Any]]:
+        try:
+            data = json.loads(self.profiles_json)
+            return data if isinstance(data, list) else []
+        except ValueError:
+            return []
+
+
+class Investigation(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    query: str = Field(index=True)
+    detected_type: str = Field(default="topic", index=True)
+    headline: str = Field(default="")
+    summary: str = Field(default="")
+    result_json: str = Field(default="{}")
+    created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def result(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.result_json)
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+
+
 @dataclass
 class LeadFilter:
     job_id: int | None = None
@@ -113,6 +158,7 @@ class LeadFilter:
     starred_only: bool = False
     min_rating: float | None = None
     min_reviews: int | None = None
+    sort_by: str = "newest"
     limit: int = 200
     offset: int = 0
 
@@ -121,8 +167,8 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
     if db_path is not None:
         path = Path(db_path)
     else:
-        env_path = os.environ.get("B2B_LEADS_DB_PATH")
-        path = Path(env_path) if env_path else Path.cwd() / "data" / "b2b_leads.db"
+        env_path = os.environ.get("LEADDESK_DB_PATH")
+        path = Path(env_path) if env_path else Path.cwd() / "data" / "leaddesk.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -199,6 +245,40 @@ def serialize_lead(lead: Lead) -> dict[str, Any]:
         "created_at": lead.created_at.isoformat() if lead.created_at else None,
         "updated_at": lead.updated_at.isoformat() if lead.updated_at else None,
     }
+
+
+def serialize_person(person: PersonProfile) -> dict[str, Any]:
+    return {
+        "id": person.id,
+        "full_name": person.full_name,
+        "username": person.username,
+        "role": person.role,
+        "company": person.company,
+        "location": person.location,
+        "primary_email": person.primary_email,
+        "email_mx_valid": person.email_mx_valid,
+        "website_url": person.website_url,
+        "bio": person.bio,
+        "profiles": person.profiles,
+        "is_starred": bool(person.is_starred),
+        "notes": person.notes or "",
+        "created_at": person.created_at.isoformat() if person.created_at else None,
+        "updated_at": person.updated_at.isoformat() if person.updated_at else None,
+    }
+
+
+def serialize_investigation(inv: Investigation, include_result: bool = False) -> dict[str, Any]:
+    data = {
+        "id": inv.id,
+        "query": inv.query,
+        "detected_type": inv.detected_type,
+        "headline": inv.headline,
+        "summary": inv.summary,
+        "created_at": inv.created_at.isoformat() if inv.created_at else None,
+    }
+    if include_result:
+        data["result"] = inv.result
+    return data
 
 
 class LeadRepository:
@@ -460,7 +540,174 @@ class LeadRepository:
                 session.delete(lead)
             for job in session.exec(select(ScrapeJob)).all():
                 session.delete(job)
+            for person in session.exec(select(PersonProfile)).all():
+                session.delete(person)
+            for inv in session.exec(select(Investigation)).all():
+                session.delete(inv)
             session.commit()
+
+    def save_investigation(self, result: dict[str, Any]) -> Investigation:
+        inv = Investigation(
+            query=str(result.get("query", "")).strip(),
+            detected_type=str(result.get("detected_type", "topic")),
+            headline=str(result.get("headline", ""))[:200],
+            summary=str(result.get("summary", ""))[:500],
+            result_json=json.dumps(result, ensure_ascii=False),
+        )
+        with Session(self.engine) as session:
+            session.add(inv)
+            session.commit()
+            session.refresh(inv)
+            return inv
+
+    def list_investigations(self, limit: int = 30) -> list[Investigation]:
+        with Session(self.engine) as session:
+            stmt = select(Investigation).order_by(Investigation.created_at.desc()).limit(limit)
+            return list(session.exec(stmt).all())
+
+    def get_investigation(self, inv_id: int) -> Investigation | None:
+        with Session(self.engine) as session:
+            return session.get(Investigation, inv_id)
+
+    def delete_investigation(self, inv_id: int) -> bool:
+        with Session(self.engine) as session:
+            inv = session.get(Investigation, inv_id)
+            if not inv:
+                return False
+            session.delete(inv)
+            session.commit()
+            return True
+
+    def upsert_person(self, data: dict[str, Any]) -> tuple[PersonProfile, bool]:
+        full_name = str(data.get("full_name", "")).strip()
+        if not full_name:
+            raise ValueError("full_name wajib diisi")
+
+        username = str(data.get("username", "")).strip().lstrip("@")
+        primary_email = str(data.get("primary_email", "")).strip().lower()
+        company = str(data.get("company", "")).strip()
+        location = str(data.get("location", "")).strip()
+        website_url = normalize_website_url(data.get("website_url"))
+        profiles = data.get("profiles") or []
+        if not isinstance(profiles, list):
+            profiles = []
+        dedupe_key = build_dedupe_key(full_name, username or primary_email or company, location)
+
+        with Session(self.engine) as session:
+            existing: PersonProfile | None = None
+            if primary_email:
+                existing = session.exec(
+                    select(PersonProfile).where(PersonProfile.primary_email == primary_email)
+                ).first()
+            if existing is None and username:
+                existing = session.exec(
+                    select(PersonProfile).where(func.lower(PersonProfile.username) == username.lower())
+                ).first()
+            if existing is None:
+                existing = session.exec(
+                    select(PersonProfile).where(PersonProfile.dedupe_key == dedupe_key)
+                ).first()
+
+            if existing is not None:
+                existing.full_name = full_name or existing.full_name
+                existing.username = username or existing.username
+                existing.role = str(data.get("role", "")).strip() or existing.role
+                existing.company = company or existing.company
+                existing.location = location or existing.location
+                existing.primary_email = primary_email or existing.primary_email
+                if data.get("email_mx_valid") is not None:
+                    existing.email_mx_valid = bool(data["email_mx_valid"])
+                existing.website_url = website_url or existing.website_url
+                existing.bio = str(data.get("bio", "")).strip() or existing.bio
+                if profiles:
+                    seen_urls = {p.get("url") for p in existing.profiles if isinstance(p, dict)}
+                    merged = list(existing.profiles)
+                    for item in profiles:
+                        if isinstance(item, dict) and item.get("url") not in seen_urls:
+                            seen_urls.add(item.get("url"))
+                            merged.append(item)
+                    existing.profiles_json = json.dumps(merged, ensure_ascii=False)
+                if data.get("notes"):
+                    existing.notes = str(data["notes"]).strip()
+                existing.updated_at = utc_now()
+                session.add(existing)
+                session.commit()
+                session.refresh(existing)
+                return existing, False
+
+            person = PersonProfile(
+                full_name=full_name,
+                username=username,
+                role=str(data.get("role", "")).strip(),
+                company=company,
+                location=location,
+                primary_email=primary_email,
+                email_mx_valid=data.get("email_mx_valid"),
+                website_url=website_url,
+                bio=str(data.get("bio", "")).strip(),
+                profiles_json=json.dumps(profiles, ensure_ascii=False),
+                is_starred=bool(data.get("is_starred", False)),
+                notes=str(data.get("notes", "")).strip(),
+                dedupe_key=dedupe_key,
+            )
+            session.add(person)
+            session.commit()
+            session.refresh(person)
+            return person, True
+
+    def list_people(
+        self,
+        search: str | None = None,
+        starred_only: bool = False,
+        limit: int = 200,
+    ) -> list[PersonProfile]:
+        with Session(self.engine) as session:
+            stmt = select(PersonProfile)
+            if starred_only:
+                stmt = stmt.where(PersonProfile.is_starred == True)  # noqa: E712
+            if search:
+                pattern = f"%{search.strip().lower()}%"
+                stmt = stmt.where(
+                    or_(
+                        func.lower(PersonProfile.full_name).like(pattern),
+                        func.lower(PersonProfile.username).like(pattern),
+                        func.lower(PersonProfile.company).like(pattern),
+                        func.lower(PersonProfile.location).like(pattern),
+                        func.lower(PersonProfile.primary_email).like(pattern),
+                        func.lower(PersonProfile.notes).like(pattern),
+                    )
+                )
+            stmt = stmt.order_by(PersonProfile.is_starred.desc(), PersonProfile.created_at.desc()).limit(limit)
+            return list(session.exec(stmt).all())
+
+    def update_person_meta(
+        self,
+        person_id: int,
+        is_starred: bool | None = None,
+        notes: str | None = None,
+    ) -> PersonProfile | None:
+        with Session(self.engine) as session:
+            person = session.get(PersonProfile, person_id)
+            if not person:
+                return None
+            if is_starred is not None:
+                person.is_starred = bool(is_starred)
+            if notes is not None:
+                person.notes = notes.strip()
+            person.updated_at = utc_now()
+            session.add(person)
+            session.commit()
+            session.refresh(person)
+            return person
+
+    def delete_person(self, person_id: int) -> bool:
+        with Session(self.engine) as session:
+            person = session.get(PersonProfile, person_id)
+            if not person:
+                return False
+            session.delete(person)
+            session.commit()
+            return True
 
     def _apply_lead_filters(self, stmt, flt: LeadFilter):
         if flt.job_id is not None:
@@ -499,8 +746,17 @@ class LeadRepository:
             total = int(session.exec(count_stmt).one())
 
             items_stmt = self._apply_lead_filters(select(Lead), flt)
+            if flt.sort_by == "name":
+                order_cols = (Lead.is_starred.desc(), func.lower(Lead.business_name).asc())
+            elif flt.sort_by == "rating":
+                order_cols = (Lead.is_starred.desc(), Lead.rating.desc(), Lead.review_count.desc())
+            elif flt.sort_by == "reviews":
+                order_cols = (Lead.is_starred.desc(), Lead.review_count.desc(), Lead.rating.desc())
+            else:
+                order_cols = (Lead.is_starred.desc(), Lead.created_at.desc())
+
             items_stmt = (
-                items_stmt.order_by(Lead.is_starred.desc(), Lead.created_at.desc())
+                items_stmt.order_by(*order_cols)
                 .offset(max(0, flt.offset))
                 .limit(max(1, min(5000, flt.limit)))
             )
@@ -560,12 +816,14 @@ class LeadRepository:
                     .where(ScrapeJob.status.in_(["running", "paused", "queued"]))
                 ).one()
             )
+            total_people = int(session.exec(select(func.count()).select_from(PersonProfile)).one())
             return {
                 "total_leads": total_leads,
                 "with_whatsapp": with_whatsapp,
                 "with_email": with_email,
                 "without_website": without_website,
                 "starred": starred,
+                "total_people": total_people,
                 "total_jobs": total_jobs,
                 "running_jobs": running_jobs,
             }

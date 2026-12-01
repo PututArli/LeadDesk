@@ -10,4 +10,4 @@ if [ ! -x ".venv/bin/python" ]; then
 fi
 
 echo "[LeadDesk] Menjalankan server lokal di http://127.0.0.1:8000 ..."
-exec .venv/bin/python -m b2b_leads "$@"
+exec .venv/bin/python -m leaddesk "$@"

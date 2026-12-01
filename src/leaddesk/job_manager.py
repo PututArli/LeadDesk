@@ -5,9 +5,9 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
-from b2b_leads.database import LeadRepository, serialize_job
-from b2b_leads.enricher import EnrichmentResult, WebsiteEnricher
-from b2b_leads.scraper_maps import GoogleMapsScraper, JobControl, ScraperConfig
+from leaddesk.database import LeadRepository, serialize_job
+from leaddesk.enricher import EnrichmentResult, WebsiteEnricher
+from leaddesk.scraper_maps import GoogleMapsScraper, JobControl, ScraperConfig
 
 
 class JobManager:

@@ -22,5 +22,5 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo [LeadDesk] Menjalankan server lokal di http://127.0.0.1:8000 ...
 echo [LeadDesk] Browser akan terbuka otomatis. Tutup jendela ini atau tekan Ctrl+C untuk berhenti.
-".venv\Scripts\python.exe" -m b2b_leads %*
+".venv\Scripts\python.exe" -m leaddesk %*
 pause

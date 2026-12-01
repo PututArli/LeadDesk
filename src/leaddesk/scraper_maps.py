@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote_plus, urlparse
 
-from b2b_leads.validator import normalize_id_phone, normalize_website_url
+from leaddesk.validator import normalize_id_phone, normalize_website_url
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",

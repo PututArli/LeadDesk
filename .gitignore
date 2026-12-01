@@ -59,10 +59,10 @@ exports/
 *.db-wal
 *.sqlite
 *.sqlite3
-data-leads.xlsx
-data-leads.csv
-data-leads.json
-b2b_leads_backup.db
+leaddesk-bisnis.xlsx
+leaddesk-bisnis.csv
+leaddesk-bisnis.json
+leaddesk_backup.db
 
 # Playwright and browser automation artifacts
 playwright-report/

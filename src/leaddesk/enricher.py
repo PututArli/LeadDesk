@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from b2b_leads.scraper_maps import JobControl, pick_user_agent
-from b2b_leads.validator import (
+from leaddesk.scraper_maps import JobControl, pick_user_agent
+from leaddesk.validator import (
     check_email_mx,
     normalize_id_phone,
     normalize_website_url,

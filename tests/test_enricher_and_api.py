@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from b2b_leads.enricher import decode_cfemail, extract_contacts_from_html
-from b2b_leads.main import create_app
-from b2b_leads.scraper_maps import parse_playwright_proxy, parse_rating_and_reviews
+from leaddesk.enricher import decode_cfemail, extract_contacts_from_html
+from leaddesk.main import create_app
+from leaddesk.scraper_maps import parse_playwright_proxy, parse_rating_and_reviews
 
 
 def _encode_cfemail(email: str, key: int = 0x5A) -> str:

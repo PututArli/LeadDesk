@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dns.resolver
 
-from b2b_leads.validator import (
+from leaddesk.validator import (
     build_dedupe_key,
     check_email_mx,
     clear_mx_cache,

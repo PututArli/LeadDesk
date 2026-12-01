@@ -6,8 +6,8 @@ import json
 
 from openpyxl import load_workbook
 
-from b2b_leads.database import Lead
-from b2b_leads.exporter import export_leads_csv, export_leads_json, export_leads_xlsx
+from leaddesk.database import Lead
+from leaddesk.exporter import export_leads_csv, export_leads_json, export_leads_xlsx
 
 
 def _sample_leads() -> list[Lead]:

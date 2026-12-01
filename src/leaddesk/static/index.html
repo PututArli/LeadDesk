@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>LeadDesk | Riset &amp; Scraper Data Bisnis Lokal</title>
+  <title>LeadDesk | Riset Mendalam &amp; Data Lokal</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,21 +34,37 @@
 
         <nav class="desktop-nav" id="desktopNav" aria-label="Navigasi utama">
           <span class="nav-slider" id="navSlider" aria-hidden="true"></span>
-          <button type="button" class="nav-tab is-active" data-view="leads" aria-current="page">
-            Scraper &amp; Data
+          <button type="button" class="nav-tab is-active" data-view="explore" aria-current="page">
+            Eksplorasi
+          </button>
+          <button type="button" class="nav-tab" data-view="leads">
+            Bisnis
+          </button>
+          <button type="button" class="nav-tab" data-view="people">
+            Profil
           </button>
           <button type="button" class="nav-tab" data-view="jobs">
-            Riwayat Job
-          </button>
-          <button type="button" class="nav-tab" data-view="enrich">
-            Cek Website
+            Riwayat
           </button>
           <button type="button" class="nav-tab" data-view="settings">
-            Pengaturan &amp; Backup
+            Setelan
           </button>
         </nav>
 
         <div class="masthead-tools">
+          <button
+            type="button"
+            class="cmd-btn"
+            id="openCmdPaletteBtn"
+            aria-label="Buka pencarian cepat (Ctrl+K)"
+          >
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.5"/>
+              <line x1="13.2" y1="13.2" x2="17" y2="17"/>
+            </svg>
+            <span class="cmd-label">Cari Cepat</span>
+            <kbd class="kbd-hint">Ctrl+K</kbd>
+          </button>
           <div class="conn-pill" id="streamStatus" role="status" aria-live="polite">
             <span class="conn-dot" id="streamMarker" aria-hidden="true"></span>
             <span class="conn-text" id="streamLabel">Lokal aktif</span>
@@ -73,17 +89,126 @@
     </header>
 
     <main class="main-shell" id="main-content">
-      <div class="page-head">
+      <div class="page-head" id="pageHead">
         <div>
-          <h1 class="hero-heading" id="pageTitle">Scraper &amp; Data Bisnis</h1>
-          <p class="hero-lead" id="pageSubtitle">Kumpulkan data bisnis lokal, ambil kontak website, beri catatan riset, lalu ekspor ke Excel, CSV, atau JSON.</p>
+          <h1 class="hero-heading" id="pageTitle">Eksplorasi Data Mendalam</h1>
+          <p class="hero-lead" id="pageSubtitle">Pencarian global skala dunia: orang &amp; sosmed lintas negara, file GIS (.shp/.geojson/.kml), dokumen (.pdf/.docx/.xlsx/.csv), repo/kode, domain, email, IP, telepon internasional, atau topik apa saja lengkap dengan tautan penuhnya.</p>
         </div>
-        <button type="button" class="btn btn-secondary" id="openManualLeadBtn">+ Data Manual</button>
+        <button type="button" class="btn btn-secondary" id="openManualLeadBtn" hidden>+ Data Manual</button>
       </div>
 
-      <!-- View 1: Scraper & Data -->
-      <section class="view-panel is-visible" id="view-leads" aria-labelledby="pageTitle">
-        <!-- Compact Full-Width Search Launcher -->
+      <!-- View 1: Universal Deep Search (Default Minimalist Hero) -->
+      <section class="view-panel is-visible" id="view-explore" aria-labelledby="pageTitle">
+        <form class="omnibox-card" id="deepSearchForm" novalidate>
+          <div class="omnibox-row">
+            <label for="deepQueryInput" class="sr-only">Ketik nama orang, file shp/docs/pdf, repo, domain, email, IP, telepon global, atau kata kunci apa saja</label>
+            <input
+              id="deepQueryInput"
+              type="search"
+              placeholder="Ketik apa saja skala global: nama orang, batas wilayah shp, laporan pdf/docx, repo, domain, +1/08xx..."
+              autocomplete="off"
+              required
+            >
+            <span class="detect-badge mono-text" id="liveDetectBadge">Otomatis</span>
+            <button type="submit" class="btn btn-primary" id="runDeepSearchBtn" disabled>Telusuri</button>
+          </div>
+
+          <div class="omnibox-foot">
+            <div class="mode-strip" role="group" aria-label="Pilih mode target pencarian">
+              <button type="button" class="mode-pill is-active" data-deep-mode="auto" aria-pressed="true">Otomatis</button>
+              <button type="button" class="mode-pill" data-deep-mode="person" aria-pressed="false">Orang &amp; Sosmed</button>
+              <button type="button" class="mode-pill" data-deep-mode="file" aria-pressed="false">File &amp; Dokumen</button>
+              <button type="button" class="mode-pill" data-deep-mode="source" aria-pressed="false">Source &amp; Repo</button>
+              <button type="button" class="mode-pill" data-deep-mode="domain" aria-pressed="false">Domain / Web</button>
+              <button type="button" class="mode-pill" data-deep-mode="email" aria-pressed="false">Email</button>
+              <button type="button" class="mode-pill" data-deep-mode="username" aria-pressed="false">Username</button>
+              <button type="button" class="mode-pill" data-deep-mode="ip" aria-pressed="false">IP</button>
+              <button type="button" class="mode-pill" data-deep-mode="phone" aria-pressed="false">Telepon</button>
+              <button type="button" class="mode-pill" data-deep-mode="topic" aria-pressed="false">Topik / Bisnis</button>
+            </div>
+
+            <div class="preset-strip" role="group" aria-label="Isi contoh cepat ke kotak pencarian">
+              <span class="preset-hint">Isi contoh:</span>
+              <button type="button" class="preset-btn" data-deep-sample="indonesia administrative shp">indonesia administrative shp</button>
+              <button type="button" class="preset-btn" data-deep-sample="Sandhika Galih">Sandhika Galih</button>
+              <button type="button" class="preset-btn" data-deep-sample="local:deep_search">local:deep_search</button>
+              <button type="button" class="preset-btn" data-deep-sample="fastapi/fastapi">fastapi/fastapi</button>
+              <button type="button" class="preset-btn" data-deep-sample="0812-3456-7890">0812-3456-7890</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Live SSE Investigation Stepper -->
+        <section class="progress-card" id="deepProgressCard" aria-live="polite" hidden>
+          <div class="progress-head">
+            <span class="status-tag is-warn" id="deepProgressBadge">Menyelami sumber</span>
+            <strong id="deepProgressTitle">Menjalankan investigasi...</strong>
+          </div>
+          <ol class="step-stream" id="deepStepList"></ol>
+        </section>
+
+        <!-- Deep Investigation Result Dossier -->
+        <section class="dossier-card" id="deepDossierCard" aria-live="polite" hidden>
+          <div class="dossier-head">
+            <div>
+              <div class="dossier-kicker-row">
+                <span class="status-tag is-ok" id="deepTypeTag">Domain</span>
+                <span class="mono-text row-sub" id="deepQueryEcho"></span>
+              </div>
+              <h2 class="dossier-title" id="deepHeadline">Hasil Investigasi</h2>
+              <p class="card-copy" id="deepSummary"></p>
+            </div>
+
+            <div class="dossier-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="deepCopyAllLinksBtn">Salin Semua Link</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="deepEscalateMapsBtn" hidden>Lanjut Scraper Maps</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="deepExportXlsxBtn">Excel</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="deepExportJsonBtn">JSON</button>
+            </div>
+          </div>
+
+          <div class="facts-grid" id="deepFactsGrid"></div>
+
+          <div class="subtab-bar" role="tablist" aria-label="Bagian hasil investigasi mendalam">
+            <button type="button" class="subtab-btn is-active" role="tab" aria-selected="true" data-dossier-tab="contacts">Ringkasan &amp; Kontak</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="technical">Teknis &amp; Akar</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="sources">Sumber &amp; Tautan</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="raw">JSON Mentah</button>
+          </div>
+
+          <div class="subtab-panel" id="dossierPanel-contacts"></div>
+          <div class="subtab-panel" id="dossierPanel-technical" hidden></div>
+          <div class="subtab-panel" id="dossierPanel-sources" hidden></div>
+          <div class="subtab-panel" id="dossierPanel-raw" hidden>
+            <div class="raw-head">
+              <span class="row-sub">Struktur lengkap JSON hasil investigasi</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="copyRawJsonBtn">Salin JSON</button>
+            </div>
+            <pre class="raw-pre mono-text" id="deepRawJson"></pre>
+          </div>
+        </section>
+
+        <!-- Saved Deep Investigation History -->
+        <section class="data-card" aria-label="Riwayat investigasi mendalam">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Riwayat Eksplorasi Terakhir</h2>
+              <p class="card-copy" id="invCountLabel">Belum ada riwayat eksplorasi tersimpan</p>
+            </div>
+            <button type="button" class="btn-subtle" id="refreshInvBtn">Muat Ulang</button>
+          </div>
+
+          <div class="state-panel" id="invEmptyState">
+            <p class="state-heading">Mulai dari kotak pencarian di atas</p>
+            <p class="state-copy">Setiap hasil investigasi otomatis tersimpan di SQLite lokal agar bisa dibuka ulang kapan saja atau diekspor ke Excel multi-sheet dan JSON.</p>
+          </div>
+
+          <div class="inv-grid" id="invHistoryGrid" hidden></div>
+        </section>
+      </section>
+
+      <!-- View 2: Bisnis Scraper & Data -->
+      <section class="view-panel" id="view-leads" aria-label="Scraper dan data bisnis" hidden>
         <form class="launcher-card" id="scrapeForm" novalidate>
           <div class="launcher-main">
             <div class="field">
@@ -162,7 +287,6 @@
           </div>
         </form>
 
-        <!-- Inline Live Job Monitor (only appears when active) -->
         <section class="live-strip" id="liveJobStrip" aria-label="Status proses berjalan" hidden>
           <div class="live-strip-top">
             <div class="live-meta">
@@ -183,7 +307,6 @@
           </div>
         </section>
 
-        <!-- Unified Data Section: Interactive Segment Counts + Search/Export + Spacious Table -->
         <section class="data-card" aria-label="Daftar data bisnis tersimpan">
           <div class="segment-bar" role="group" aria-label="Filter segmen data berdasarkan ringkasan SQLite">
             <button type="button" class="seg-btn is-active" id="segAll" aria-pressed="true">
@@ -211,13 +334,23 @@
           <div class="toolbar-row">
             <div class="toolbar-search">
               <label for="fltSearch" class="sr-only">Cari nama bisnis, alamat, kontak, atau catatan</label>
-              <input id="fltSearch" type="search" placeholder="Cari bisnis, alamat, kontak, atau catatan...">
+              <input id="fltSearch" type="search" placeholder="Cari bisnis, alamat, kontak, atau catatan... (tekan /)">
             </div>
 
-            <div class="toolbar-city">
+            <div class="toolbar-select">
               <label for="fltCity" class="sr-only">Filter berdasarkan kota</label>
               <select id="fltCity">
                 <option value="">Semua kota</option>
+              </select>
+            </div>
+
+            <div class="toolbar-select">
+              <label for="fltSort" class="sr-only">Urutkan daftar bisnis</label>
+              <select id="fltSort">
+                <option value="newest">Urut: Terbaru</option>
+                <option value="rating">Urut: Rating tertinggi</option>
+                <option value="reviews">Urut: Ulasan terbanyak</option>
+                <option value="name">Urut: Nama A-Z</option>
               </select>
             </div>
 
@@ -264,20 +397,17 @@
             <button type="button" class="btn-subtle" id="refreshLeadsBtn">Muat Ulang</button>
           </div>
 
-          <!-- Loading State -->
           <div class="state-panel" id="leadsLoadingState" role="status" hidden>
             <p class="state-heading">Memuat data dari SQLite...</p>
             <p class="state-copy">Menyesuaikan daftar bisnis dengan filter aktif.</p>
           </div>
 
-          <!-- Error State -->
           <div class="state-panel is-error" id="leadsErrorState" role="alert" hidden>
             <p class="state-heading">Gagal memuat data</p>
             <p class="state-copy" id="leadsErrorText">Server lokal tidak merespons.</p>
             <button type="button" class="btn btn-secondary" id="retryLeadsBtn">Coba Muat Ulang</button>
           </div>
 
-          <!-- Empty State -->
           <div class="state-panel" id="leadsEmptyState" hidden>
             <p class="state-heading" id="leadsEmptyTitle">Belum ada data tersimpan</p>
             <p class="state-copy" id="leadsEmptyDesc">Isi Kata Kunci Bisnis dan Kota di atas lalu tekan Mulai Scraping, atau tambah data manual untuk mencoba catatan dan ekspor.</p>
@@ -287,7 +417,6 @@
             </div>
           </div>
 
-          <!-- Scrollable Spacious Table (Desktop) / Stacked Cards (Mobile <= 760px) -->
           <div class="table-scroll" id="leadsTableWrap" hidden>
             <table class="leads-table">
               <thead>
@@ -304,17 +433,143 @@
         </section>
       </section>
 
-      <!-- View 2: Job History -->
+      <!-- View 3: Public Profiles Explorer & Collection -->
+      <section class="view-panel" id="view-people" aria-label="Pencarian profil dan koleksi kontak publik" hidden>
+        <form class="launcher-card" id="peopleLookupForm" novalidate>
+          <div class="people-grid">
+            <div class="field">
+              <label for="pFullName">Nama Lengkap</label>
+              <input id="pFullName" type="text" placeholder="Contoh: Raka Pratama">
+            </div>
+            <div class="field">
+              <label for="pUsername">Username / Handle (opsional)</label>
+              <input id="pUsername" type="text" placeholder="Contoh: rakapratama (tanpa @)">
+            </div>
+            <div class="field">
+              <label for="pEmail">Email Publik (opsional, cek Gravatar &amp; MX)</label>
+              <input id="pEmail" type="email" placeholder="Contoh: nama@perusahaan.co.id">
+            </div>
+            <div class="field">
+              <label for="pDomain">Domain / Website (opsional, scan tim &amp; pola email)</label>
+              <input id="pDomain" type="text" placeholder="Contoh: perusahaan.co.id">
+            </div>
+          </div>
+
+          <div class="launcher-foot">
+            <div class="people-extra-inline">
+              <div class="field field-inline-compact">
+                <label for="pCompany" class="sr-only">Perusahaan atau instansi</label>
+                <input id="pCompany" type="text" placeholder="Perusahaan / Kampus (opsional)">
+              </div>
+              <div class="field field-inline-compact">
+                <label for="pCity" class="sr-only">Kota</label>
+                <input id="pCity" type="text" placeholder="Kota (opsional)">
+              </div>
+            </div>
+
+            <div class="form-row-actions">
+              <label class="switch-inline" for="pCheckMx">
+                <input id="pCheckMx" type="checkbox" role="switch" checked>
+                <span>Cek MX</span>
+              </label>
+              <button type="submit" class="btn btn-primary" id="runPeopleLookupBtn">Telusuri Profil Publik</button>
+            </div>
+          </div>
+        </form>
+
+        <section class="dossier-card" id="peopleResultCard" aria-live="polite" hidden>
+          <div id="peopleLoadingState" class="state-panel" hidden>
+            <p class="state-heading">Menelusuri sumber profil publik...</p>
+            <p class="state-copy">Memeriksa API publik GitHub, DEV Community, Gravatar, ketersediaan handle lintas platform, serta struktur tim website.</p>
+          </div>
+
+          <div id="peopleErrorState" class="state-panel is-error" hidden>
+            <p class="state-heading">Penelusuran gagal</p>
+            <p class="state-copy" id="peopleErrorText"></p>
+          </div>
+
+          <div id="peopleResultContent" hidden>
+            <div class="dossier-head">
+              <div>
+                <span class="sheet-kicker" id="dossierMeta">Ringkasan Profil Publik</span>
+                <h2 id="dossierName">Nama Profil</h2>
+                <p class="card-copy" id="dossierBio"></p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="saveDossierBtn">Simpan ke Koleksi</button>
+            </div>
+
+            <div class="dossier-meta-bar" id="dossierContactsBar"></div>
+
+            <div class="dossier-section" id="dossierPlatformsSection" hidden>
+              <div class="dossier-section-head">
+                <h3>Jejak Handle Lintas Platform</h3>
+                <div class="chip-inline" role="group" aria-label="Saring status platform">
+                  <button type="button" class="preset-btn is-selected" data-plat-filter="all">Semua</button>
+                  <button type="button" class="preset-btn" data-plat-filter="found">Ditemukan</button>
+                  <button type="button" class="preset-btn" data-plat-filter="restricted">Perlu Cek Manual</button>
+                </div>
+              </div>
+              <div class="platform-grid" id="dossierPlatformsGrid"></div>
+            </div>
+
+            <div class="dossier-section" id="dossierEmailPatternsSection" hidden>
+              <h3>Pola Email Korporat (klik untuk menyalin)</h3>
+              <div class="copy-chip-grid" id="dossierEmailPatterns"></div>
+            </div>
+
+            <div class="dossier-section" id="dossierTeamSection" hidden>
+              <h3>Profil Publik Ditemukan di Website</h3>
+              <div class="team-list" id="dossierTeamList"></div>
+            </div>
+
+            <div class="dossier-section" id="dossierSearchLinksSection" hidden>
+              <h3>Penelusuran Lanjutan di Sumber Publik</h3>
+              <div class="copy-chip-grid" id="dossierSearchLinks"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="data-card" aria-label="Koleksi profil tersimpan">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Koleksi Profil Tersimpan</h2>
+              <p class="card-copy" id="peopleCountLabel">0 profil tersimpan di SQLite lokal</p>
+            </div>
+            <div class="toolbar-exports">
+              <button type="button" class="btn btn-ghost btn-sm" id="fltPeopleStarred" aria-pressed="false">Hanya Favorit</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleXlsxBtn">Excel</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleCsvBtn">CSV</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleJsonBtn">JSON</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <div class="toolbar-search">
+              <label for="fltPeopleSearch" class="sr-only">Cari profil tersimpan</label>
+              <input id="fltPeopleSearch" type="search" placeholder="Cari nama, username, perusahaan, email, atau catatan...">
+            </div>
+          </div>
+
+          <div class="state-panel" id="peopleSavedEmpty" hidden>
+            <p class="state-heading">Belum ada profil tersimpan</p>
+            <p class="state-copy">Jalankan penelusuran profil publik di atas lalu klik Simpan ke Koleksi untuk menyimpannya di SQLite dan mengekspornya ke Excel, CSV, atau JSON.</p>
+          </div>
+
+          <div class="people-saved-grid" id="peopleSavedGrid" hidden></div>
+        </section>
+      </section>
+
+      <!-- View 4: Job History -->
       <section class="view-panel" id="view-jobs" aria-label="Riwayat job scraping" hidden>
         <div class="panel-header-bar">
-          <h2>Antrean &amp; Riwayat Scraping</h2>
+          <h2>Antrean &amp; Riwayat Scraping Maps</h2>
           <button type="button" class="btn btn-secondary" id="refreshJobsBtn">Muat Ulang</button>
         </div>
 
         <div class="state-panel" id="jobsEmptyState" hidden>
-          <p class="state-heading">Belum ada riwayat pencarian</p>
-          <p class="state-copy">Setiap pencarian yang kamu jalankan di tab Scraper &amp; Data akan tersimpan otomatis di sini beserta jumlah data uniknya.</p>
-          <button type="button" class="btn btn-primary" id="goToScraperBtn">Mulai Pencarian Pertama</button>
+          <p class="state-heading">Belum ada riwayat scraping</p>
+          <p class="state-copy">Setiap pencarian batch bisnis yang kamu jalankan di tab Bisnis akan tersimpan otomatis di sini beserta jumlah data uniknya.</p>
+          <button type="button" class="btn btn-primary" id="goToScraperBtn">Mulai Scraping Bisnis</button>
         </div>
 
         <div id="jobsTableWrap" hidden>
@@ -322,43 +577,7 @@
         </div>
       </section>
 
-      <!-- View 3: Quick Website Enrichment Tool -->
-      <section class="view-panel" id="view-enrich" aria-label="Cek kontak dari satu website" hidden>
-        <div class="dual-grid">
-          <form class="surface-card" id="enrichToolForm" novalidate>
-            <h2>Periksa Satu Alamat Website</h2>
-            <p class="card-copy">Tempel URL website bisnis untuk mengambil email (termasuk proteksi Cloudflare), nomor WhatsApp, tautan media sosial, dan validasi MX domain.</p>
-
-            <div class="field">
-              <label for="toolUrlInput">URL Website</label>
-              <input id="toolUrlInput" type="url" placeholder="https://contoh-bisnis.co.id" required>
-            </div>
-
-            <label class="switch-inline" for="toolCheckMx">
-              <input id="toolCheckMx" type="checkbox" role="switch" checked>
-              <span>Periksa DNS MX record domain email</span>
-            </label>
-
-            <div>
-              <button type="submit" class="btn btn-primary" id="runEnrichToolBtn">Ambil Kontak Website</button>
-            </div>
-          </form>
-
-          <div class="surface-card" id="enrichToolResultBox" aria-live="polite">
-            <h2>Hasil Ekstraksi</h2>
-            <div id="enrichToolEmpty">
-              <p class="card-copy">Belum ada URL yang diperiksa. Masukkan alamat website di formulir sebelah lalu jalankan ekstraksi.</p>
-            </div>
-            <div id="enrichToolLoading" hidden>
-              <p class="card-copy">Mengunjungi halaman utama dan halaman kontak...</p>
-            </div>
-            <div id="enrichToolError" class="inline-error" hidden></div>
-            <dl class="detail-dl" id="enrichToolOutput" hidden></dl>
-          </div>
-        </div>
-      </section>
-
-      <!-- View 4: Settings & Local Backup -->
+      <!-- View 5: Settings & Local Backup -->
       <section class="view-panel" id="view-settings" aria-label="Pengaturan scraper dan backup database" hidden>
         <div class="dual-grid">
           <form class="surface-card" id="settingsForm" novalidate>
@@ -408,7 +627,7 @@
 
           <section class="surface-card" aria-label="Kelola database lokal">
             <h2>Database Lokal &amp; Backup</h2>
-            <p class="card-copy">Seluruh data tersimpan di komputermu dalam satu file SQLite tanpa akun atau biaya berlangganan.</p>
+            <p class="card-copy">Seluruh hasil eksplorasi mendalam, data bisnis, dan profil tersimpan di komputermu dalam satu file SQLite tanpa biaya berlangganan.</p>
 
             <div class="path-well">
               <span class="path-label">Lokasi File SQLite</span>
@@ -416,12 +635,12 @@
             </div>
 
             <div class="backup-row">
-              <a class="btn btn-secondary" id="downloadBackupBtn" href="/api/backup/db" download="b2b_leads_backup.db">Unduh Backup (.db)</a>
+              <a class="btn btn-secondary" id="downloadBackupBtn" href="/api/backup/db" download="leaddesk_backup.db">Unduh Backup (.db)</a>
               <button type="button" class="btn btn-danger" id="requestResetBtn">Kosongkan Data</button>
             </div>
 
             <div class="confirm-box" id="confirmResetBox" hidden>
-              <p>Hapus seluruh data bisnis dan riwayat job di database lokal? Unduh backup terlebih dahulu jika masih diperlukan.</p>
+              <p>Hapus seluruh data eksplorasi, bisnis, profil tersimpan, dan riwayat job di database lokal? Unduh backup terlebih dahulu jika masih diperlukan.</p>
               <div class="state-actions">
                 <button type="button" class="btn btn-secondary btn-sm" id="cancelResetBtn">Batal</button>
                 <button type="button" class="btn btn-danger btn-sm" id="confirmResetBtn">Ya, Hapus Semua</button>
@@ -429,11 +648,11 @@
             </div>
 
             <details class="tips-box">
-              <summary>Panduan cepat pemakaian untuk tugas &amp; riset</summary>
+              <summary>Pintasan keyboard &amp; panduan cepat</summary>
               <ol class="tips-list">
-                <li>Mulai dengan target 10 sampai 20 per kota untuk mengecek kecocokan kata kunci.</li>
-                <li>Klik nama bisnis atau tombol Detail untuk membuka kontak lengkap dan editor catatan.</li>
-                <li>Tandai bisnis terpilih sebagai Favorit sebelum ekspor ke Excel, CSV, atau JSON.</li>
+                <li>Di tab <code>Eksplorasi</code>, ketik domain, email, <code>@username</code>, IP, nomor HP, atau topik apa saja untuk menggali data sampai ke akar.</li>
+                <li>Tekan <code>Ctrl+K</code> kapan saja untuk membuka Pencarian Cepat lintas Bisnis, Profil, dan navigasi menu.</li>
+                <li>Tekan <code>/</code> untuk langsung fokus ke kotak pencarian pada tab aktif.</li>
               </ol>
             </details>
           </section>
@@ -443,31 +662,37 @@
 
     <!-- Mobile Bottom Navigation Bar (<= 760px) -->
     <nav class="bottom-nav" aria-label="Navigasi bawah seluler">
-      <button type="button" class="bottom-tab is-active" data-view="leads" aria-current="page">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+      <button type="button" class="bottom-tab is-active" data-view="explore" aria-current="page">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <circle cx="9.2" cy="9.2" r="5.7"/>
+          <line x1="13.5" y1="13.5" x2="17.2" y2="17.2"/>
+        </svg>
+        <span>Eksplor</span>
+      </button>
+      <button type="button" class="bottom-tab" data-view="leads">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/>
           <line x1="2.5" y1="8" x2="17.5" y2="8"/>
           <line x1="7.5" y1="8" x2="7.5" y2="16.5"/>
         </svg>
-        <span>Data</span>
+        <span>Bisnis</span>
+      </button>
+      <button type="button" class="bottom-tab" data-view="people">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <circle cx="10" cy="7" r="3.2"/>
+          <path d="M4 16.5c0-2.8 2.7-4.8 6-4.8s6 2 6 4.8"/>
+        </svg>
+        <span>Profil</span>
       </button>
       <button type="button" class="bottom-tab" data-view="jobs">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <circle cx="10" cy="10" r="7"/>
           <polyline points="10 6 10 10 13 11.5"/>
         </svg>
         <span>Riwayat</span>
       </button>
-      <button type="button" class="bottom-tab" data-view="enrich">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-          <circle cx="10" cy="10" r="7"/>
-          <line x1="3" y1="10" x2="17" y2="10"/>
-          <path d="M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14"/>
-        </svg>
-        <span>Cek Web</span>
-      </button>
       <button type="button" class="bottom-tab" data-view="settings">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <line x1="3.5" y1="6" x2="16.5" y2="6"/>
           <line x1="3.5" y1="10" x2="16.5" y2="10"/>
           <line x1="3.5" y1="14" x2="16.5" y2="14"/>
@@ -480,15 +705,27 @@
     </nav>
   </div>
 
+  <!-- Interactive Command Palette (Ctrl+K) -->
+  <div class="overlay-backdrop is-center" id="cmdPaletteModal" role="dialog" aria-modal="true" aria-labelledby="cmdPaletteTitle" hidden>
+    <div class="cmd-sheet">
+      <div class="cmd-input-row">
+        <label for="cmdPaletteInput" id="cmdPaletteTitle" class="sr-only">Cari cepat halaman, aksi, bisnis, atau profil tersimpan</label>
+        <input id="cmdPaletteInput" type="search" placeholder="Ketik nama bisnis, profil, atau perintah menu...">
+        <button type="button" class="btn-subtle" id="closeCmdPaletteBtn">Esc</button>
+      </div>
+      <div class="cmd-results" id="cmdPaletteResults" role="listbox" aria-label="Hasil pencarian cepat"></div>
+    </div>
+  </div>
+
   <!-- Slide-Over Detail Inspector Drawer -->
   <div class="overlay-backdrop" id="detailDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
     <div class="inspector-sheet">
       <div class="sheet-head">
         <div>
-          <span class="sheet-kicker" id="drawerCategory">Detail Bisnis</span>
-          <h2 id="drawerTitle">Nama Bisnis</h2>
+          <span class="sheet-kicker" id="drawerCategory">Detail</span>
+          <h2 id="drawerTitle">Nama</h2>
         </div>
-        <button type="button" class="icon-btn" id="closeDrawerDetailBtn" aria-label="Tutup laci detail bisnis">
+        <button type="button" class="icon-btn" id="closeDrawerDetailBtn" aria-label="Tutup laci detail">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
             <line x1="5" y1="5" x2="15" y2="15"/>
             <line x1="15" y1="5" x2="5" y2="15"/>
@@ -578,7 +815,6 @@
     </div>
   </div>
 
-  <!-- Floating Toast Stack -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/static/app.js" defer></script>

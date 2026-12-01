@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "b2b-leads"
-version = "1.1.0"
-description = "Aplikasi lokal gratis untuk mengumpulkan data bisnis B2B, memperkaya kontak website, memberi catatan riset, dan ekspor ke Excel/CSV/JSON."
+name = "leaddesk"
+version = "2.0.0"
+description = "LeadDesk: Aplikasi lokal multi-fungsi untuk eksplorasi data mendalam, profil & sosmed publik, bedah file/source, dan scraper bisnis."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -28,13 +28,13 @@ dev = [
 ]
 
 [project.scripts]
-b2b-leads = "b2b_leads.main:cli"
+leaddesk = "leaddesk.main:cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-b2b_leads = ["static/*"]
+leaddesk = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

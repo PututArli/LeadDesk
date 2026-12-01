@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from b2b_leads.database import LeadFilter, LeadRepository, create_db_engine
+from leaddesk.database import LeadFilter, LeadRepository, create_db_engine
 
 
 def test_deduplication_by_phone_and_name_address(tmp_path):
