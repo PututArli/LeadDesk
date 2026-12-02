@@ -6,15 +6,31 @@ Semua data disimpan di komputermu sendiri dalam satu file SQLite (`data/leaddesk
 
 ---
 
-## Cara Menjalankan (Paling Cepat: 1 Klik)
+## Cara Menjalankan Tanpa IDE (Untuk Laptop Biasa)
 
-### Di Windows
-1. Buka folder proyek (`d:\Codes\LeadDesk`).
-2. Klik dua kali file **`run.bat`** (atau jalankan `.\run.bat` lewat PowerShell).
-3. Tunggu sekitar 2 detik. Server lokal berjalan dan browser otomatis membuka **`http://127.0.0.1:8000`**.
-4. Untuk menghentikan aplikasi, tekan `Ctrl + C` di jendela terminal atau tutup jendela terminalnya.
+LeadDesk bisa dijalankan langsung di laptop yang **tidak punya IDE (VS Code / PyCharm / dsb.)**. Pilih salah satu dari 2 cara berikut:
 
-### Di Linux / macOS
+### Opsi 1: 1 Klik via `run.bat` (Otomatis Siapkan Python & Paket)
+Cocok jika laptop tujuan tersambung internet saat pertama kali membuka LeadDesk.
+1. Salin folder `LeadDesk` ke laptop tujuan (misalnya ke `D:\LeadDesk` atau `Documents\LeadDesk`).
+2. Klik dua kali **`run.bat`**.
+   - Jika Python 3.11+ belum terpasang, `run.bat` otomatis mencoba memasang **Python 3.13** lewat `winget` (atau memberi arahan instalasi singkat dari python.org jika offline).
+   - Jika `.venv` belum ada atau folder habis dipindahkan/di-rename, `run.bat` otomatis membangun ulang `.venv` dan memasang paket yang dibutuhkan.
+   - Server langsung aktif dan browser otomatis membuka **`http://127.0.0.1:8000`** (jika port `8000` sedang dipakai aplikasi lain, LeadDesk otomatis pindah ke port kosong berikutnya seperti `8001`).
+3. *(Opsional)* Klik dua kali **`buat_shortcut_desktop.bat`** agar muncul ikon **LeadDesk** langsung di Desktop.
+4. Untuk menutup aplikasi, tekan `Ctrl + C` di jendela terminal atau tutup jendelanya.
+
+### Opsi 2: Paket Portable `.exe` (Tanpa IDE dan Tanpa Python Sama Sekali)
+Cocok untuk dibagikan ke laptop lain yang sama sekali tidak punya IDE maupun Python.
+1. Di PC utama (yang sudah menjalankan `run.bat` minimal sekali), klik dua kali **`build_portable.bat`**.
+2. Tunggu proses PyInstaller selesai. Paket portable jadi di folder **`dist\LeadDesk\`** dengan file **`LeadDesk.exe`**.
+3. Kompres (ZIP) seluruh folder `dist\LeadDesk`, lalu kirim dan ekstrak di laptop tujuan.
+4. Di laptop tujuan, cukup klik dua kali **`LeadDesk.exe`**:
+   - Browser langsung terbuka ke dashboard LeadDesk.
+   - Database lokal tersimpan otomatis di samping file aplikasi (`dist\LeadDesk\data\leaddesk.db`).
+   - Scraping Google Maps otomatis memakai Google Chrome atau Microsoft Edge yang sudah ada di Windows laptop tujuan.
+
+### Di Linux / macOS (Tanpa IDE)
 ```bash
 chmod +x run.sh
 ./run.sh
@@ -116,6 +132,6 @@ Ketik target apa saja dari seluruh dunia di kotak pencarian universal: nama toko
 
 ## Troubleshooting Umum
 
-- **Port 8000 sudah terpakai**: jalankan `.\run.bat --port 8080` lalu buka `http://127.0.0.1:8080`.
+- **Port 8000 sudah terpakai**: LeadDesk otomatis berpindah ke port kosong berikutnya (`8001`..`8019`). Jika ingin memilih port tertentu secara manual, jalankan `.\run.bat --port 8080` lalu buka `http://127.0.0.1:8080`.
 - **Google Maps meminta persetujuan cookie atau hasil kosong**: hilangkan centang *Jalankan Browser di Latar Belakang*, jalankan ulang dengan target kecil (`5`), lalu lihat halaman yang tampil di Chromium.
 - **PowerShell menolak aktivasi `.venv` (`ExecutionPolicy`)**: tidak perlu mengaktifkan venv secara manual, cukup klik `run.bat` atau panggil langsung `.\.venv\Scripts\python.exe -m leaddesk`.

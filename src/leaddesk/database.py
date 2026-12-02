@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -168,7 +169,12 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
         path = Path(db_path)
     else:
         env_path = os.environ.get("LEADDESK_DB_PATH")
-        path = Path(env_path) if env_path else Path.cwd() / "data" / "leaddesk.db"
+        if env_path:
+            path = Path(env_path)
+        elif getattr(sys, "frozen", False):
+            path = Path(sys.executable).resolve().parent / "data" / "leaddesk.db"
+        else:
+            path = Path.cwd() / "data" / "leaddesk.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 

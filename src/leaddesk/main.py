@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import json
 import os
+import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -46,7 +48,16 @@ from leaddesk.exporter import (
 from leaddesk.job_manager import JobManager
 from leaddesk.people_finder import PeopleFinder
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+def _resolve_static_dir() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "leaddesk" / "static"
+        if bundled.exists():
+            return bundled
+    return Path(__file__).resolve().parent / "static"
+
+
+STATIC_DIR = _resolve_static_dir()
 
 
 class CreateJobRequest(BaseModel):
@@ -768,6 +779,19 @@ def _open_browser_later(url: str) -> None:
         pass
 
 
+def _find_available_port(host: str, preferred_port: int, max_tries: int = 20) -> int:
+    for offset in range(max_tries):
+        candidate = preferred_port + offset
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, candidate))
+                return candidate
+            except OSError:
+                continue
+    return preferred_port
+
+
 def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="python -m leaddesk",
@@ -782,15 +806,19 @@ def cli(argv: list[str] | None = None) -> None:
     if args.db:
         os.environ["LEADDESK_DB_PATH"] = args.db
 
-    url = f"http://{args.host}:{args.port}"
-    print(f"LeadDesk Pribadi berjalan di {url} (tekan Ctrl+C untuk berhenti)")
+    actual_port = _find_available_port(args.host, args.port)
+    if actual_port != args.port:
+        print(f"[LeadDesk] Port {args.port} sedang terpakai, otomatis memakai port {actual_port}.")
+
+    url = f"http://{args.host}:{actual_port}"
+    print(f"LeadDesk berjalan di {url} (tekan Ctrl+C atau tutup jendela ini untuk berhenti)")
     if not args.no_browser:
         threading.Thread(target=_open_browser_later, args=(url,), daemon=True).start()
 
     uvicorn.run(
         create_app(db_path=args.db),
         host=args.host,
-        port=args.port,
+        port=actual_port,
         log_level="info",
     )
 
