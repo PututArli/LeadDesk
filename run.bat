@@ -1,6 +1,15 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
+
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, sqlmodel, httpx" >nul 2>nul
+    if errorlevel 1 (
+        echo [LeadDesk] Memperbaiki environment Python setelah perpindahan folder...
+        rmdir /s /q ".venv"
+    )
+)
 
 if not exist ".venv\Scripts\python.exe" (
     echo [LeadDesk] Menyiapkan virtual environment Python pertama kali...

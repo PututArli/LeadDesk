@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export PYTHONPATH="$(pwd)/src:${PYTHONPATH:-}"
 
 if [ ! -x ".venv/bin/python" ]; then
   echo "[LeadDesk] Menyiapkan virtual environment Python pertama kali..."

@@ -9,7 +9,7 @@ Semua data disimpan di komputermu sendiri dalam satu file SQLite (`data/leaddesk
 ## Cara Menjalankan (Paling Cepat: 1 Klik)
 
 ### Di Windows
-1. Buka folder proyek (`d:\Codes\new`).
+1. Buka folder proyek (`d:\Codes\LeadDesk`).
 2. Klik dua kali file **`run.bat`** (atau jalankan `.\run.bat` lewat PowerShell).
 3. Tunggu sekitar 2 detik. Server lokal berjalan dan browser otomatis membuka **`http://127.0.0.1:8000`**.
 4. Untuk menghentikan aplikasi, tekan `Ctrl + C` di jendela terminal atau tutup jendela terminalnya.
