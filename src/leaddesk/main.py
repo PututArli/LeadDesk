@@ -8,6 +8,7 @@ import threading
 import time
 import webbrowser
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 import uvicorn
@@ -30,6 +31,9 @@ from leaddesk.database import (
 from leaddesk.deep_search import DeepSearchEngine
 from leaddesk.enricher import WebsiteEnricher
 from leaddesk.exporter import (
+    build_investigation_export_filename,
+    build_leads_export_filename,
+    build_people_export_filename,
     export_investigation_json,
     export_investigation_xlsx,
     export_leads_csv,
@@ -193,10 +197,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def download_database_backup():
         if not resolved_path.exists():
             raise HTTPException(status_code=404, detail="File database belum tersedia")
+        stamp = datetime.now().strftime("%Y%m%d")
         return Response(
             content=resolved_path.read_bytes(),
             media_type="application/octet-stream",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk_backup.db"'},
+            headers={"Content-Disposition": f'attachment; filename="leaddesk-backup-{stamp}.db"'},
         )
 
     @app.delete("/api/data/reset")
@@ -216,6 +221,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if not cities:
             raise HTTPException(status_code=422, detail="Masukkan minimal satu kota tujuan")
 
+        active_id = manager.get_active_job_id()
+        if active_id is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Proses scraping #{active_id} masih berjalan. Hentikan atau tunggu selesai terlebih dahulu.",
+            )
+
         job = repo.create_job(
             keyword=payload.keyword,
             cities=cities,
@@ -224,7 +236,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             enrich_websites=payload.enrich_websites,
             check_mx=payload.check_mx,
         )
-        manager.start_scrape_job(job.id)
+        try:
+            manager.start_scrape_job(job.id)
+        except RuntimeError as exc:
+            repo.delete_job(job.id, delete_leads=False)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"job": serialize_job(job)}
 
     @app.get("/api/jobs/{job_id}")
@@ -260,8 +276,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         job = repo.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job tidak ditemukan")
-        manager.start_enrichment_only(job_id)
-        return {"job": serialize_job(job)}
+        active_id = manager.get_active_job_id()
+        if active_id is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Proses #{active_id} masih aktif. Hentikan atau tunggu selesai terlebih dahulu.",
+            )
+        try:
+            manager.start_enrichment_only(job_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"job": serialize_job(repo.get_job(job_id) or job)}
 
     @app.delete("/api/jobs/{job_id}")
     async def delete_job(job_id: int, delete_leads: bool = Query(default=False)):
@@ -414,6 +439,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         res = await enricher.enrich_url(payload.url, check_mx=payload.check_mx)
         return res.__dict__
 
+    def _resolve_export_job(job_id: int | None, leads: list) -> object | None:
+        if job_id is not None:
+            return repo.get_job(job_id)
+        lead_job_ids = {lead.job_id for lead in leads if lead.job_id is not None}
+        if len(lead_job_ids) == 1:
+            return repo.get_job(next(iter(lead_job_ids)))
+        return None
+
     @app.get("/api/export/xlsx")
     async def export_xlsx(
         job_id: int | None = None,
@@ -432,10 +465,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_xlsx(leads)
+        filename = build_leads_export_filename(
+            "xlsx",
+            leads=leads,
+            job=_resolve_export_job(job_id, leads),
+            city=city,
+            search=search,
+            starred_only=starred_only,
+            has_whatsapp=has_whatsapp,
+            has_email=has_email,
+            no_website=no_website,
+        )
         return Response(
             content=content,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/export/csv")
@@ -456,10 +500,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_csv(leads)
+        filename = build_leads_export_filename(
+            "csv",
+            leads=leads,
+            job=_resolve_export_job(job_id, leads),
+            city=city,
+            search=search,
+            starred_only=starred_only,
+            has_whatsapp=has_whatsapp,
+            has_email=has_email,
+            no_website=no_website,
+        )
         return Response(
             content=content,
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.csv"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/export/json")
@@ -480,10 +535,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_json(leads)
+        filename = build_leads_export_filename(
+            "json",
+            leads=leads,
+            job=_resolve_export_job(job_id, leads),
+            city=city,
+            search=search,
+            starred_only=starred_only,
+            has_whatsapp=has_whatsapp,
+            has_email=has_email,
+            no_website=no_website,
+        )
         return Response(
             content=content,
             media_type="application/json; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-bisnis.json"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.post("/api/people/lookup")
@@ -546,28 +612,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/people/export/xlsx")
     async def export_people_to_xlsx(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        filename = build_people_export_filename("xlsx", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_xlsx(items),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/people/export/csv")
     async def export_people_to_csv(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        filename = build_people_export_filename("csv", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_csv(items),
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.csv"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/people/export/json")
     async def export_people_to_json(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        filename = build_people_export_filename("json", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_json(items),
             media_type="application/json; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="leaddesk-profil.json"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/search/global")
@@ -666,10 +735,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         inv = repo.get_investigation(inv_id)
         if not inv:
             raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        filename = build_investigation_export_filename(inv, "xlsx")
         return Response(
             content=export_investigation_xlsx(inv.result),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="leaddesk-investigasi-{inv_id}.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/investigations/{inv_id}/export/json")
@@ -677,10 +747,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         inv = repo.get_investigation(inv_id)
         if not inv:
             raise HTTPException(status_code=404, detail="Riwayat investigasi tidak ditemukan")
+        filename = build_investigation_export_filename(inv, "json")
         return Response(
             content=export_investigation_json(inv.result),
             media_type="application/json; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="leaddesk-investigasi-{inv_id}.json"'},
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     return app

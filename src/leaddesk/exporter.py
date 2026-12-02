@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import io
 import json
+import re
+from collections import Counter
+from datetime import datetime
 from typing import Iterable
 
 import pandas as pd
@@ -9,7 +12,98 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from leaddesk.database import Lead, PersonProfile, serialize_lead, serialize_person
+from leaddesk.database import Investigation, Lead, PersonProfile, ScrapeJob, serialize_lead, serialize_person
+
+
+def slugify_filename(text: str, max_len: int = 48) -> str:
+    """Convert any query, keyword, or title into a clean, cross-platform filename slug."""
+    cleaned = (text or "").strip().lower()
+    cleaned = re.sub(r"^https?://(?:www\.)?", "", cleaned)
+    cleaned = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip("-")
+    return cleaned
+
+
+def build_leads_export_filename(
+    ext: str,
+    leads: list[Lead],
+    job: ScrapeJob | None = None,
+    city: str | None = None,
+    search: str | None = None,
+    starred_only: bool = False,
+    has_whatsapp: bool = False,
+    has_email: bool = False,
+    no_website: bool = False,
+) -> str:
+    """Build a descriptive export filename based on scraped keyword, city, and active filters."""
+    parts: list[str] = []
+
+    if job and job.keyword:
+        parts.append(slugify_filename(job.keyword, max_len=32))
+    elif search:
+        parts.append(slugify_filename(search, max_len=32))
+    elif leads:
+        cats = Counter(lead.category.strip() for lead in leads if lead.category and lead.category.strip())
+        if cats:
+            parts.append(slugify_filename(cats.most_common(1)[0][0], max_len=28))
+
+    if city:
+        parts.append(slugify_filename(city, max_len=24))
+    elif job and job.cities:
+        city_slug = slugify_filename("-".join(job.cities[:2]), max_len=24)
+        if city_slug:
+            parts.append(city_slug)
+    elif leads:
+        cities_found = {lead.city.strip() for lead in leads if lead.city and lead.city.strip()}
+        if len(cities_found) == 1:
+            parts.append(slugify_filename(next(iter(cities_found)), max_len=24))
+
+    if starred_only:
+        parts.append("favorit")
+    if has_whatsapp:
+        parts.append("punya-wa")
+    if has_email:
+        parts.append("punya-email")
+    if no_website:
+        parts.append("tanpa-web")
+
+    parts = [p for p in dict.fromkeys(parts) if p]
+    base = "-".join(parts) if parts else "data-bisnis"
+    stamp = datetime.now().strftime("%Y%m%d")
+    return f"{base}-{stamp}.{ext.lstrip('.')}"
+
+
+def build_people_export_filename(
+    ext: str,
+    people: list[PersonProfile],
+    search: str | None = None,
+    starred_only: bool = False,
+) -> str:
+    """Build a descriptive export filename for public profiles."""
+    parts: list[str] = ["profil"]
+    if search:
+        parts.append(slugify_filename(search, max_len=32))
+    elif len(people) == 1 and people[0].full_name:
+        parts.append(slugify_filename(people[0].full_name, max_len=32))
+    elif starred_only:
+        parts.append("favorit")
+    else:
+        parts.append("publik")
+
+    if starred_only and "favorit" not in parts:
+        parts.append("favorit")
+
+    base = "-".join(p for p in parts if p)
+    stamp = datetime.now().strftime("%Y%m%d")
+    return f"{base}-{stamp}.{ext.lstrip('.')}"
+
+
+def build_investigation_export_filename(inv: Investigation, ext: str) -> str:
+    """Build a descriptive export filename from the investigated query or headline."""
+    slug = slugify_filename(inv.query or inv.headline, max_len=48) or f"eksplorasi-{inv.id}"
+    stamp = datetime.now().strftime("%Y%m%d")
+    return f"{slug}-{stamp}.{ext.lstrip('.')}"
 
 EXPORT_COLUMNS = [
     ("business_name", "Nama Bisnis"),

@@ -143,6 +143,7 @@
           <div class="progress-head">
             <span class="status-tag is-warn" id="deepProgressBadge">Menyelami sumber</span>
             <strong id="deepProgressTitle">Menjalankan investigasi...</strong>
+            <button type="button" class="btn btn-secondary btn-sm" id="cancelDeepSearchBtn">Batal</button>
           </div>
           <ol class="step-stream" id="deepStepList"></ol>
         </section>
@@ -299,6 +300,7 @@
               <button type="button" class="btn btn-secondary btn-sm" id="btnResumeJob" hidden>Lanjutkan</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnStopJob">Hentikan</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnToggleLog" aria-expanded="false">Lihat Log</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnDismissJob" hidden>Tutup</button>
             </div>
           </div>
           <p class="live-msg" id="liveJobMessage"></p>
@@ -635,7 +637,7 @@
             </div>
 
             <div class="backup-row">
-              <a class="btn btn-secondary" id="downloadBackupBtn" href="/api/backup/db" download="leaddesk_backup.db">Unduh Backup (.db)</a>
+              <a class="btn btn-secondary" id="downloadBackupBtn" href="/api/backup/db" download>Unduh Backup (.db)</a>
               <button type="button" class="btn btn-danger" id="requestResetBtn">Kosongkan Data</button>
             </div>
 

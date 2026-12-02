@@ -6,8 +6,16 @@ import json
 
 from openpyxl import load_workbook
 
-from leaddesk.database import Lead
-from leaddesk.exporter import export_leads_csv, export_leads_json, export_leads_xlsx
+from leaddesk.database import Investigation, Lead, PersonProfile, ScrapeJob
+from leaddesk.exporter import (
+    build_investigation_export_filename,
+    build_leads_export_filename,
+    build_people_export_filename,
+    export_leads_csv,
+    export_leads_json,
+    export_leads_xlsx,
+    slugify_filename,
+)
 
 
 def _sample_leads() -> list[Lead]:
@@ -84,3 +92,27 @@ def test_export_leads_csv_and_json():
     assert len(parsed) == 2
     assert parsed[0]["is_starred"] is True
     assert parsed[0]["notes"] == "Prioritas wawancara"
+
+
+def test_dynamic_export_filenames():
+    assert slugify_filename("https://www.github.com/fastapi/fastapi") == "github-com-fastapi-fastapi"
+    assert slugify_filename("Kedai Kopi & Roastery!") == "kedai-kopi-roastery"
+
+    job = ScrapeJob(keyword="Kedai Kopi", cities_json='["Bandung", "Surabaya"]')
+    fname_job = build_leads_export_filename("xlsx", leads=_sample_leads(), job=job, starred_only=True)
+    assert fname_job.startswith("kedai-kopi-bandung-surabaya-favorit-")
+    assert fname_job.endswith(".xlsx")
+
+    fname_search = build_leads_export_filename("csv", leads=_sample_leads(), search="Klinik Kecantikan", city="Jakarta")
+    assert fname_search.startswith("klinik-kecantikan-jakarta-")
+    assert fname_search.endswith(".csv")
+
+    inv = Investigation(id=7, query="indonesia administrative boundaries shp", detected_type="file", headline="SHP")
+    fname_inv = build_investigation_export_filename(inv, "xlsx")
+    assert fname_inv.startswith("indonesia-administrative-boundaries-shp-")
+    assert fname_inv.endswith(".xlsx")
+
+    person = PersonProfile(full_name="Sandhika Galih")
+    fname_person = build_people_export_filename("json", people=[person])
+    assert fname_person.startswith("profil-sandhika-galih-")
+    assert fname_person.endswith(".json")

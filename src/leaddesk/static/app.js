@@ -38,6 +38,10 @@
   const state = {
     activeView: "explore",
     activeJobId: null,
+    activeJobStatus: null,
+    isSubmittingScrape: false,
+    sseJobsTimer: null,
+    sseLeadsTimer: null,
     drawerMode: null,
     drawerTargetId: null,
     deepMode: "auto",
@@ -798,7 +802,9 @@
     });
 
     el("saveDossierBtn").addEventListener("click", async () => {
-      if (!state.peopleLookupData) return;
+      const btn = el("saveDossierBtn");
+      if (!state.peopleLookupData || btn.disabled) return;
+      btn.disabled = true;
       const s = state.peopleLookupData.summary || {};
       const foundProfiles = (state.peopleLookupData.platforms || [])
         .filter((p) => p.status === "found")
@@ -828,6 +834,8 @@
         loadSavedPeople();
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -1078,16 +1086,88 @@
     if (jobs.some((j) => String(j.id) === prev)) select.value = prev;
   }
 
+  function isJobActiveStatus(status) {
+    return status === "queued" || status === "running" || status === "paused";
+  }
+
+  function syncScrapeLockState() {
+    const locked = state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus);
+    const btn = el("startScrapeBtn");
+    if (btn) {
+      btn.disabled = locked;
+      if (state.isSubmittingScrape) {
+        btn.textContent = "Memulai...";
+      } else if (state.activeJobStatus === "paused") {
+        btn.textContent = "Scraping Dijeda...";
+      } else if (isJobActiveStatus(state.activeJobStatus)) {
+        btn.textContent = "Scraping Berjalan...";
+      } else {
+        btn.textContent = "Mulai Scraping";
+      }
+    }
+    ["inputKeyword", "inputCities", "inputMaxLeads"].forEach((id) => {
+      const node = el(id);
+      if (node) node.disabled = locked;
+    });
+    document.querySelectorAll(".preset-btn[data-preset]").forEach((pBtn) => {
+      pBtn.disabled = locked;
+    });
+    document.querySelectorAll('button[data-job-action="enrich"]').forEach((eBtn) => {
+      eBtn.disabled = locked;
+    });
+  }
+
+  async function hydrateActiveJobLogs(jobId) {
+    try {
+      const data = await api(`/api/jobs/${jobId}`);
+      if (state.activeJobId !== jobId) return;
+      const list = el("liveLogList");
+      list.innerHTML = "";
+      (data.logs || []).forEach((entry) => appendLogEntry(entry));
+    } catch {
+      // Ignore transient hydration error; SSE continues delivering live logs.
+    }
+  }
+
+  function dismissLiveJobStrip() {
+    state.activeJobId = null;
+    state.activeJobStatus = null;
+    el("liveJobStrip").hidden = true;
+    el("liveLogDrawer").hidden = true;
+    el("liveLogList").innerHTML = "";
+    el("btnToggleLog").setAttribute("aria-expanded", "false");
+    el("btnToggleLog").textContent = "Lihat Log";
+    el("btnDismissJob").hidden = true;
+    syncScrapeLockState();
+  }
+
   function renderLiveJobStrip(job) {
     const strip = el("liveJobStrip");
-    if (!job || !["queued", "running", "paused"].includes(job.status)) {
-      if (!job || state.activeJobId !== job.id) strip.hidden = true;
-      if (job && state.activeJobId === job.id) updateLiveJobFields(job);
+    if (!job) {
+      dismissLiveJobStrip();
       return;
     }
+    const isActive = isJobActiveStatus(job.status);
+    if (!isActive) {
+      if (state.activeJobId !== job.id) {
+        strip.hidden = true;
+        syncScrapeLockState();
+        return;
+      }
+      state.activeJobStatus = job.status;
+      updateLiveJobFields(job);
+      syncScrapeLockState();
+      return;
+    }
+    const switchedJob = state.activeJobId !== job.id;
     state.activeJobId = job.id;
+    state.activeJobStatus = job.status;
     strip.hidden = false;
     updateLiveJobFields(job);
+    syncScrapeLockState();
+    if (switchedJob && el("liveLogList").children.length === 0) {
+      hydrateActiveJobLogs(job.id);
+    }
   }
 
   function updateLiveJobFields(job) {
@@ -1101,9 +1181,21 @@
 
     const isRunning = job.status === "running" || job.status === "queued";
     const isPaused = job.status === "paused";
-    el("btnPauseJob").hidden = !isRunning;
-    el("btnResumeJob").hidden = !isPaused;
-    el("btnStopJob").disabled = !(isRunning || isPaused);
+    const isActive = isRunning || isPaused;
+
+    const pauseBtn = el("btnPauseJob");
+    const resumeBtn = el("btnResumeJob");
+    const stopBtn = el("btnStopJob");
+    const dismissBtn = el("btnDismissJob");
+
+    pauseBtn.hidden = !isRunning;
+    pauseBtn.disabled = !isRunning;
+    resumeBtn.hidden = !isPaused;
+    resumeBtn.disabled = !isPaused;
+    stopBtn.hidden = !isActive;
+    stopBtn.disabled = !isActive;
+    stopBtn.textContent = "Hentikan";
+    if (dismissBtn) dismissBtn.hidden = isActive;
   }
 
   function appendLogEntry(entry) {
@@ -1122,8 +1214,22 @@
       state.jobs = data.items || [];
       syncJobFilterDropdown(state.jobs);
       renderJobsCards();
-      const active = state.jobs.find((j) => ["queued", "running", "paused"].includes(j.status));
-      if (active) renderLiveJobStrip(active);
+      const active = state.jobs.find((j) => isJobActiveStatus(j.status));
+      if (active) {
+        renderLiveJobStrip(active);
+      } else if (state.activeJobId !== null) {
+        const tracked = state.jobs.find((j) => j.id === state.activeJobId);
+        if (tracked) {
+          state.activeJobStatus = tracked.status;
+          updateLiveJobFields(tracked);
+        } else {
+          dismissLiveJobStrip();
+        }
+        syncScrapeLockState();
+      } else {
+        state.activeJobStatus = null;
+        syncScrapeLockState();
+      }
     } catch (err) {
       showToast(`Gagal memuat riwayat job: ${err.message}`, "error");
     }
@@ -1139,10 +1245,11 @@
     el("jobsTableWrap").hidden = false;
     const container = el("jobsTableBody");
     container.innerHTML = "";
+    const anyActive = state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus);
 
     state.jobs.forEach((job) => {
       const info = statusTagInfo(job.status);
-      const isActive = job.status === "running" || job.status === "paused";
+      const isActive = isJobActiveStatus(job.status);
       const card = document.createElement("article");
       card.className = "job-card";
       card.innerHTML = `
@@ -1159,7 +1266,7 @@
           <button type="button" class="btn btn-secondary btn-sm" data-job-action="filter" data-id="${job.id}">Lihat Data</button>
           ${
             !isActive
-              ? `<button type="button" class="btn btn-secondary btn-sm" data-job-action="enrich" data-id="${job.id}">Enrich Ulang</button>`
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-job-action="enrich" data-id="${job.id}" ${anyActive ? "disabled" : ""}>Enrich Ulang</button>`
               : `<button type="button" class="btn btn-danger btn-sm" data-job-action="stop" data-id="${job.id}">Hentikan</button>`
           }
           <button type="button" class="btn btn-danger btn-sm" data-job-action="delete" data-id="${job.id}">Hapus</button>
@@ -1179,6 +1286,7 @@
 
     document.querySelectorAll(".preset-btn[data-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus)) return;
         el("inputKeyword").value = btn.dataset.preset || "";
         el("inputCities").focus();
       });
@@ -1186,12 +1294,18 @@
 
     el("scrapeForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus)) {
+        showToast("Proses scraping masih berjalan. Hentikan atau tunggu selesai terlebih dahulu.", "error");
+        return;
+      }
+
       const keyword = el("inputKeyword").value.trim();
       const cities = el("inputCities")
         .value.split(/[\n,]+/)
         .map((c) => c.trim())
         .filter(Boolean);
-      const maxLeads = parseInt(el("inputMaxLeads").value, 10) || 20;
+      const parsedMax = parseInt(el("inputMaxLeads").value, 10);
+      const maxLeads = Number.isFinite(parsedMax) ? Math.max(1, Math.min(500, parsedMax)) : 20;
 
       if (keyword.length < 2) {
         showToast("Isi Kata Kunci Bisnis minimal 2 karakter.", "error");
@@ -1204,9 +1318,8 @@
         return;
       }
 
-      const btn = el("startScrapeBtn");
-      btn.disabled = true;
-      btn.textContent = "Memulai...";
+      state.isSubmittingScrape = true;
+      syncScrapeLockState();
       try {
         const res = await api("/api/jobs", {
           method: "POST",
@@ -1221,44 +1334,65 @@
         });
         el("liveLogList").innerHTML = "";
         state.activeJobId = res.job.id;
+        state.activeJobStatus = res.job.status;
         renderLiveJobStrip(res.job);
         showToast(`Pencarian #${res.job.id} untuk "${res.job.keyword}" dimulai.`, "ok");
         loadJobs();
       } catch (err) {
         showToast(err.message, "error");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Mulai Scraping";
+        state.isSubmittingScrape = false;
+        syncScrapeLockState();
       }
     });
 
     el("btnPauseJob").addEventListener("click", async () => {
-      if (!state.activeJobId) return;
+      if (!state.activeJobId || !isJobActiveStatus(state.activeJobStatus)) return;
+      const btn = el("btnPauseJob");
+      btn.disabled = true;
       try {
         const res = await api(`/api/jobs/${state.activeJobId}/pause`, { method: "POST" });
+        state.activeJobStatus = res.job.status;
         updateLiveJobFields(res.job);
+        syncScrapeLockState();
       } catch (err) {
         showToast(err.message, "error");
+        btn.disabled = false;
       }
     });
 
     el("btnResumeJob").addEventListener("click", async () => {
-      if (!state.activeJobId) return;
+      if (!state.activeJobId || state.activeJobStatus !== "paused") return;
+      const btn = el("btnResumeJob");
+      btn.disabled = true;
       try {
         const res = await api(`/api/jobs/${state.activeJobId}/resume`, { method: "POST" });
+        state.activeJobStatus = res.job.status;
         updateLiveJobFields(res.job);
+        syncScrapeLockState();
       } catch (err) {
         showToast(err.message, "error");
+        btn.disabled = false;
       }
     });
 
     el("btnStopJob").addEventListener("click", async () => {
-      if (!state.activeJobId) return;
+      if (!state.activeJobId || !isJobActiveStatus(state.activeJobStatus)) return;
+      const btn = el("btnStopJob");
+      btn.disabled = true;
+      btn.textContent = "Menghentikan...";
+      el("btnPauseJob").disabled = true;
+      el("btnResumeJob").disabled = true;
       try {
         const res = await api(`/api/jobs/${state.activeJobId}/stop`, { method: "POST" });
+        state.activeJobStatus = res.job.status;
         updateLiveJobFields(res.job);
+        syncScrapeLockState();
+        loadJobs();
+        loadLeads();
       } catch (err) {
         showToast(err.message, "error");
+        loadJobs();
       }
     });
 
@@ -1269,6 +1403,11 @@
       el("btnToggleLog").setAttribute("aria-expanded", String(open));
       el("btnToggleLog").textContent = open ? "Tutup Log" : "Lihat Log";
     });
+
+    const dismissBtn = el("btnDismissJob");
+    if (dismissBtn) {
+      dismissBtn.addEventListener("click", dismissLiveJobStrip);
+    }
   }
 
   function initFiltersAndActions() {
@@ -1412,7 +1551,7 @@
 
     el("jobsTableBody").addEventListener("click", async (event) => {
       const btn = event.target.closest("button[data-job-action]");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const id = btn.dataset.id;
       const action = btn.dataset.jobAction;
 
@@ -1422,29 +1561,55 @@
         switchView("leads");
         loadLeads();
       } else if (action === "enrich") {
+        if (state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus)) {
+          showToast("Masih ada proses aktif. Hentikan atau tunggu selesai terlebih dahulu.", "error");
+          return;
+        }
+        btn.disabled = true;
         try {
           const res = await api(`/api/jobs/${id}/enrich`, { method: "POST" });
+          el("liveLogList").innerHTML = "";
           state.activeJobId = res.job.id;
+          state.activeJobStatus = res.job.status;
           renderLiveJobStrip(res.job);
           showToast(`Enrichment ulang untuk Job #${id} dimulai.`, "ok");
-        } catch (err) {
-          showToast(err.message, "error");
-        }
-      } else if (action === "stop") {
-        try {
-          await api(`/api/jobs/${id}/stop`, { method: "POST" });
           loadJobs();
         } catch (err) {
           showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      } else if (action === "stop") {
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/jobs/${id}/stop`, { method: "POST" });
+          if (state.activeJobId === Number(id)) {
+            state.activeJobStatus = res.job.status;
+            updateLiveJobFields(res.job);
+            syncScrapeLockState();
+          }
+          loadJobs();
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
         }
       } else if (action === "delete") {
+        btn.disabled = true;
         try {
           await api(`/api/jobs/${id}`, { method: "DELETE" });
+          if (state.activeJobId === Number(id)) {
+            dismissLiveJobStrip();
+          }
+          if (state.filters.job_id === String(id)) {
+            state.filters.job_id = "";
+            el("fltJob").value = "";
+            loadLeads();
+          }
           loadJobs();
           loadStats();
           showToast(`Job #${id} dihapus.`, "ok");
         } catch (err) {
           showToast(err.message, "error");
+          btn.disabled = false;
         }
       }
     });
@@ -1492,6 +1657,9 @@
     el("drawerNoteForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.drawerTargetId) return;
+      const saveBtn = el("saveDrawerNoteBtn");
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;
       const endpoint =
         state.drawerMode === "person"
           ? `/api/people/${state.drawerTargetId}`
@@ -1509,12 +1677,16 @@
         }
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        saveBtn.disabled = false;
       }
     });
 
     el("drawerStarBtn").addEventListener("click", async () => {
       if (!state.drawerTargetId) return;
       const btn = el("drawerStarBtn");
+      if (btn.disabled) return;
+      btn.disabled = true;
       const current = btn.getAttribute("aria-pressed") === "true";
       const endpoint =
         state.drawerMode === "person"
@@ -1536,11 +1708,16 @@
         }
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
 
     el("drawerDeleteBtn").addEventListener("click", async () => {
       if (!state.drawerTargetId) return;
+      const delBtn = el("drawerDeleteBtn");
+      if (delBtn.disabled) return;
+      delBtn.disabled = true;
       const mode = state.drawerMode;
       const endpoint =
         mode === "person"
@@ -1559,11 +1736,15 @@
         }
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        delBtn.disabled = false;
       }
     });
 
     el("manualLeadForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = el("submitManualLeadBtn");
+      if (submitBtn.disabled) return;
       const name = el("mName").value.trim();
       if (!name) {
         showToast("Nama Bisnis wajib diisi.", "error");
@@ -1573,6 +1754,26 @@
 
       const ratingRaw = el("mRating").value.trim();
       const reviewsRaw = el("mReviews").value.trim();
+      let ratingVal = null;
+      if (ratingRaw !== "") {
+        ratingVal = parseFloat(ratingRaw);
+        if (!Number.isFinite(ratingVal) || ratingVal < 0 || ratingVal > 5) {
+          showToast("Rating harus berupa angka antara 0 sampai 5.", "error");
+          el("mRating").focus();
+          return;
+        }
+      }
+      let reviewsVal = 0;
+      if (reviewsRaw !== "") {
+        reviewsVal = parseInt(reviewsRaw, 10);
+        if (!Number.isFinite(reviewsVal) || reviewsVal < 0) {
+          showToast("Jumlah ulasan harus berupa angka 0 atau lebih.", "error");
+          el("mReviews").focus();
+          return;
+        }
+      }
+
+      submitBtn.disabled = true;
       try {
         const res = await api("/api/leads", {
           method: "POST",
@@ -1583,8 +1784,8 @@
             address: el("mAddress").value.trim(),
             phone_raw: el("mPhone").value.trim(),
             website_url: el("mWebsite").value.trim(),
-            rating: ratingRaw !== "" ? parseFloat(ratingRaw) : null,
-            review_count: reviewsRaw !== "" ? parseInt(reviewsRaw, 10) : 0,
+            rating: ratingVal,
+            review_count: reviewsVal,
             notes: el("mNotes").value.trim(),
           }),
         });
@@ -1601,6 +1802,8 @@
         );
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        submitBtn.disabled = false;
       }
     });
 
@@ -2532,6 +2735,15 @@
     syncDeepSubmitState();
   }
 
+  function cancelDeepSearch(silent = false) {
+    if (!state.deepEventSource) return;
+    state.deepEventSource._cancelled = true;
+    state.deepEventSource.close();
+    state.deepEventSource = null;
+    finishDeepSearchUi();
+    if (!silent) showToast("Investigasi dibatalkan.", "info");
+  }
+
   function runDeepSearch(query, mode = "auto") {
     const clean = (query || "").trim();
     if (!clean) {
@@ -2541,8 +2753,7 @@
     }
 
     if (state.deepEventSource) {
-      state.deepEventSource.close();
-      state.deepEventSource = null;
+      cancelDeepSearch(true);
     }
 
     el("deepStepList").innerHTML = "";
@@ -2556,10 +2767,12 @@
 
     const url = `/api/deep/stream?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(mode)}`;
     const es = new EventSource(url);
+    es._cancelled = false;
     state.deepEventSource = es;
     let completed = false;
 
     es.onmessage = (event) => {
+      if (es._cancelled) return;
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "progress") {
@@ -2567,7 +2780,7 @@
         } else if (msg.type === "complete" && msg.result) {
           completed = true;
           es.close();
-          state.deepEventSource = null;
+          if (state.deepEventSource === es) state.deepEventSource = null;
           finishDeepSearchUi();
           renderDeepDossier(msg.result, msg.investigation ? msg.investigation.id : null);
           loadInvestigations();
@@ -2575,7 +2788,7 @@
         } else if (msg.type === "error") {
           completed = true;
           es.close();
-          state.deepEventSource = null;
+          if (state.deepEventSource === es) state.deepEventSource = null;
           finishDeepSearchUi();
           showToast(`Investigasi gagal: ${msg.message || "Kesalahan jaringan"}`, "error");
         }
@@ -2587,7 +2800,7 @@
     es.onerror = async () => {
       es.close();
       if (state.deepEventSource === es) state.deepEventSource = null;
-      if (completed) return;
+      if (completed || es._cancelled) return;
       try {
         const res = await api("/api/deep/search", {
           method: "POST",
@@ -2695,6 +2908,10 @@
 
     form.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (state.deepEventSource) {
+        showToast("Investigasi sedang berjalan. Klik Batal jika ingin menghentikannya.", "info");
+        return;
+      }
       const val = queryInput.value.trim();
       if (!val) {
         syncDeepSubmitState();
@@ -2704,6 +2921,11 @@
       }
       runDeepSearch(val, state.deepMode);
     });
+
+    const cancelDeepBtn = el("cancelDeepSearchBtn");
+    if (cancelDeepBtn) {
+      cancelDeepBtn.addEventListener("click", () => cancelDeepSearch(false));
+    }
 
     document.querySelectorAll("[data-dossier-tab]").forEach((btn) => {
       btn.addEventListener("click", () => setDossierSubtab(btn.dataset.dossierTab));
@@ -2894,13 +3116,20 @@
     });
 
     el("confirmResetBtn").addEventListener("click", async () => {
+      const btn = el("confirmResetBtn");
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
+        cancelDeepSearch(true);
         const res = await api("/api/data/reset", { method: "DELETE" });
         el("confirmResetBox").hidden = true;
         el("deepDossierCard").hidden = true;
         el("deepProgressCard").hidden = true;
         state.deepCurrentResult = null;
         state.deepCurrentInvId = null;
+        state.filters.job_id = "";
+        el("fltJob").value = "";
+        dismissLiveJobStrip();
         updateStatsUi(res.stats, []);
         loadInvestigations();
         loadJobs();
@@ -2909,8 +3138,28 @@
         showToast("Seluruh data eksplorasi, bisnis, profil, dan riwayat job dikosongkan.", "ok");
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
+  }
+
+  function scheduleJobsRefresh(immediate = false) {
+    clearTimeout(state.sseJobsTimer);
+    if (immediate) {
+      loadJobs();
+    } else {
+      state.sseJobsTimer = setTimeout(loadJobs, 350);
+    }
+  }
+
+  function scheduleLeadsRefresh(immediate = false) {
+    clearTimeout(state.sseLeadsTimer);
+    if (immediate) {
+      loadLeads();
+    } else {
+      state.sseLeadsTimer = setTimeout(loadLeads, 450);
+    }
   }
 
   function initEventStream() {
@@ -2932,16 +3181,33 @@
       try {
         const msg = JSON.parse(event.data);
         if (msg.stats) updateStatsUi(msg.stats);
-        if (msg.type === "log" && msg.entry && msg.job_id === state.activeJobId) {
+        if (
+          msg.type === "log" &&
+          msg.entry &&
+          msg.job_id === state.activeJobId &&
+          isJobActiveStatus(state.activeJobStatus)
+        ) {
           appendLogEntry(msg.entry);
         }
         if (msg.type === "job_update" && msg.job) {
-          if (msg.job.id === state.activeJobId || ["running", "paused"].includes(msg.job.status)) {
+          const prevStatus = state.activeJobId === msg.job.id ? state.activeJobStatus : null;
+          const isTerminal = !isJobActiveStatus(msg.job.status);
+
+          if (msg.job.id === state.activeJobId || isJobActiveStatus(msg.job.status)) {
             renderLiveJobStrip(msg.job);
           }
-          loadJobs();
-          if (["completed", "stopped", "running"].includes(msg.job.status)) {
-            loadLeads();
+
+          if (isTerminal && isJobActiveStatus(prevStatus)) {
+            if (msg.job.status === "completed") {
+              showToast(`Scraping #${msg.job.id} selesai (${msg.job.total_saved} data unik).`, "ok");
+            } else if (msg.job.status === "failed") {
+              showToast(`Scraping #${msg.job.id} gagal: ${msg.job.error_message || "lihat detail"}`, "error");
+            }
+          }
+
+          scheduleJobsRefresh(isTerminal);
+          if (["completed", "stopped", "running", "failed"].includes(msg.job.status)) {
+            scheduleLeadsRefresh(isTerminal);
           }
         }
       } catch {

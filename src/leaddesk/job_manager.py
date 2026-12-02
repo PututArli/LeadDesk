@@ -18,6 +18,7 @@ class JobManager:
         self._tasks: dict[int, asyncio.Task[Any]] = {}
         self._controls: dict[int, JobControl] = {}
         self._logs: dict[int, deque[dict[str, str]]] = {}
+        self._finalized_jobs: set[int] = set()
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
 
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
@@ -30,6 +31,17 @@ class JobManager:
 
     def get_logs(self, job_id: int) -> list[dict[str, str]]:
         return list(self._logs.get(job_id, []))
+
+    def get_active_job_id(self) -> int | None:
+        """Return the ID of the currently running/paused job task, cleaning finished tasks."""
+        finished = [jid for jid, task in self._tasks.items() if task.done()]
+        for jid in finished:
+            self._tasks.pop(jid, None)
+            self._controls.pop(jid, None)
+        for jid, task in self._tasks.items():
+            if not task.done() and jid not in self._finalized_jobs:
+                return jid
+        return None
 
     async def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         event = {
@@ -47,6 +59,11 @@ class JobManager:
             self._subscribers.discard(queue)
 
     async def _log(self, job_id: int, message: str) -> None:
+        if job_id in self._finalized_jobs:
+            return
+        control = self._controls.get(job_id)
+        if control is not None and control.is_stopped:
+            return
         bucket = self._logs.setdefault(job_id, deque(maxlen=200))
         entry = {
             "time": datetime.now(timezone.utc).strftime("%H:%M:%S"),
@@ -62,24 +79,32 @@ class JobManager:
             await self.emit("job_update", {"job": serialize_job(job), "stats": self.repo.get_stats()})
 
     def start_scrape_job(self, job_id: int) -> None:
-        if job_id in self._tasks and not self._tasks[job_id].done():
-            return
+        active_id = self.get_active_job_id()
+        if active_id is not None:
+            raise RuntimeError(
+                f"Masih ada proses scraping/enrichment aktif (#{active_id}). Hentikan atau tunggu selesai terlebih dahulu."
+            )
+        self._finalized_jobs.discard(job_id)
         control = JobControl()
         self._controls[job_id] = control
-        self._logs.setdefault(job_id, deque(maxlen=200))
+        self._logs[job_id] = deque(maxlen=200)
         self._tasks[job_id] = asyncio.create_task(self._run_full_job(job_id, control))
 
     def start_enrichment_only(self, job_id: int) -> None:
-        if job_id in self._tasks and not self._tasks[job_id].done():
-            return
+        active_id = self.get_active_job_id()
+        if active_id is not None:
+            raise RuntimeError(
+                f"Masih ada proses aktif (#{active_id}). Hentikan atau tunggu selesai sebelum menjalankan enrichment ulang."
+            )
+        self._finalized_jobs.discard(job_id)
         control = JobControl()
         self._controls[job_id] = control
-        self._logs.setdefault(job_id, deque(maxlen=200))
+        self._logs[job_id] = deque(maxlen=200)
         self._tasks[job_id] = asyncio.create_task(self._run_enrichment_only(job_id, control))
 
     async def pause_job(self, job_id: int) -> bool:
         control = self._controls.get(job_id)
-        if not control:
+        if not control or control.is_stopped or control.is_paused or job_id in self._finalized_jobs:
             return False
         control.pause()
         self.repo.update_job(job_id, status="paused", progress_message="Job dijeda oleh pengguna")
@@ -88,7 +113,7 @@ class JobManager:
 
     async def resume_job(self, job_id: int) -> bool:
         control = self._controls.get(job_id)
-        if not control:
+        if not control or control.is_stopped or not control.is_paused or job_id in self._finalized_jobs:
             return False
         control.resume()
         self.repo.update_job(job_id, status="running", progress_message="Melanjutkan job")
@@ -96,10 +121,14 @@ class JobManager:
         return True
 
     async def stop_job(self, job_id: int) -> bool:
+        if job_id in self._finalized_jobs:
+            return False
         control = self._controls.get(job_id)
-        if not control:
+        task = self._tasks.get(job_id)
+        if not control and (not task or task.done()):
             job = self.repo.get_job(job_id)
             if job and job.status in ("queued", "running", "paused"):
+                self._finalized_jobs.add(job_id)
                 self.repo.update_job(
                     job_id,
                     status="stopped",
@@ -109,19 +138,34 @@ class JobManager:
                 await self._broadcast_job(job_id)
                 return True
             return False
-        control.stop()
-        self.repo.update_job(job_id, status="stopped", progress_message="Menghentikan job")
+
+        self._finalized_jobs.add(job_id)
+        if control:
+            control.stop()
+        self._controls.pop(job_id, None)
+        if task and not task.done():
+            task.cancel()
+        self.repo.update_job(
+            job_id,
+            status="stopped",
+            progress_message="Job dihentikan oleh pengguna",
+            finished_at=datetime.now(timezone.utc),
+        )
         await self._broadcast_job(job_id)
         return True
 
     async def shutdown(self) -> None:
-        for control in self._controls.values():
+        for jid, control in list(self._controls.items()):
+            self._finalized_jobs.add(jid)
             control.stop()
         tasks = [task for task in self._tasks.values() if not task.done()]
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self._tasks.clear()
+        self._controls.clear()
+        self._logs.clear()
 
     async def _run_full_job(self, job_id: int, control: JobControl) -> None:
         job = self.repo.get_job(job_id)
@@ -136,6 +180,8 @@ class JobManager:
 
         async def handle_batch(batch: list[dict[str, Any]]) -> None:
             nonlocal found_count, saved_count
+            if job_id in self._finalized_jobs or control.is_stopped:
+                return
             for item in batch:
                 found_count += 1
                 _, created = self.repo.upsert_lead(item, job_id=job_id)
@@ -168,20 +214,26 @@ class JobManager:
                 on_log=lambda msg: self._log(job_id, msg),
             )
 
-            if control.is_stopped:
-                self.repo.update_job(
-                    job_id,
-                    status="stopped",
-                    progress_message=f"Dihentikan. Tersimpan {saved_count} leads unik.",
-                    finished_at=datetime.now(timezone.utc),
-                )
-                await self._broadcast_job(job_id)
+            if control.is_stopped or job_id in self._finalized_jobs:
+                if job_id not in self._finalized_jobs:
+                    self._finalized_jobs.add(job_id)
+                    self.repo.update_job(
+                        job_id,
+                        status="stopped",
+                        progress_message=f"Dihentikan. Tersimpan {saved_count} leads unik.",
+                        finished_at=datetime.now(timezone.utc),
+                    )
+                    await self._broadcast_job(job_id)
                 return
 
             if job.enrich_websites:
                 await self._run_enrichment_stage(job_id, control, check_mx=job.check_mx)
 
+            if job_id in self._finalized_jobs:
+                return
+
             final_status = "stopped" if control.is_stopped else "completed"
+            self._finalized_jobs.add(job_id)
             refreshed = self.repo.get_job(job_id)
             enriched_total = refreshed.total_enriched if refreshed else 0
             self.repo.update_job(
@@ -192,25 +244,30 @@ class JobManager:
             )
             await self._broadcast_job(job_id)
         except asyncio.CancelledError:
-            self.repo.update_job(
-                job_id,
-                status="stopped",
-                progress_message="Job dibatalkan saat server berhenti",
-                finished_at=datetime.now(timezone.utc),
-            )
-            raise
+            if job_id not in self._finalized_jobs:
+                self._finalized_jobs.add(job_id)
+                self.repo.update_job(
+                    job_id,
+                    status="stopped",
+                    progress_message="Job dihentikan",
+                    finished_at=datetime.now(timezone.utc),
+                )
+            return
         except Exception as exc:
-            await self._log(job_id, f"Terjadi error: {exc}")
-            self.repo.update_job(
-                job_id,
-                status="failed",
-                error_message=str(exc),
-                progress_message=f"Gagal: {exc}",
-                finished_at=datetime.now(timezone.utc),
-            )
-            await self._broadcast_job(job_id)
+            if job_id not in self._finalized_jobs:
+                await self._log(job_id, f"Terjadi error: {exc}")
+                self._finalized_jobs.add(job_id)
+                self.repo.update_job(
+                    job_id,
+                    status="failed",
+                    error_message=str(exc),
+                    progress_message=f"Gagal: {exc}",
+                    finished_at=datetime.now(timezone.utc),
+                )
+                await self._broadcast_job(job_id)
         finally:
             self._controls.pop(job_id, None)
+            self._tasks.pop(job_id, None)
 
     async def _run_enrichment_only(self, job_id: int, control: JobControl) -> None:
         job = self.repo.get_job(job_id)
@@ -220,7 +277,10 @@ class JobManager:
         await self._broadcast_job(job_id)
         try:
             await self._run_enrichment_stage(job_id, control, check_mx=job.check_mx)
+            if job_id in self._finalized_jobs:
+                return
             status = "stopped" if control.is_stopped else "completed"
+            self._finalized_jobs.add(job_id)
             self.repo.update_job(
                 job_id,
                 status=status,
@@ -228,17 +288,30 @@ class JobManager:
                 finished_at=datetime.now(timezone.utc),
             )
             await self._broadcast_job(job_id)
+        except asyncio.CancelledError:
+            if job_id not in self._finalized_jobs:
+                self._finalized_jobs.add(job_id)
+                self.repo.update_job(
+                    job_id,
+                    status="stopped",
+                    progress_message="Enrichment dihentikan",
+                    finished_at=datetime.now(timezone.utc),
+                )
+            return
         except Exception as exc:
-            self.repo.update_job(
-                job_id,
-                status="failed",
-                error_message=str(exc),
-                progress_message=f"Enrichment gagal: {exc}",
-                finished_at=datetime.now(timezone.utc),
-            )
-            await self._broadcast_job(job_id)
+            if job_id not in self._finalized_jobs:
+                self._finalized_jobs.add(job_id)
+                self.repo.update_job(
+                    job_id,
+                    status="failed",
+                    error_message=str(exc),
+                    progress_message=f"Enrichment gagal: {exc}",
+                    finished_at=datetime.now(timezone.utc),
+                )
+                await self._broadcast_job(job_id)
         finally:
             self._controls.pop(job_id, None)
+            self._tasks.pop(job_id, None)
 
     async def _run_enrichment_stage(
         self,
@@ -263,6 +336,8 @@ class JobManager:
 
         async def handle_result(lead: Any, res: EnrichmentResult) -> None:
             nonlocal enriched_count
+            if job_id in self._finalized_jobs or control.is_stopped:
+                return
             self.repo.update_lead_enrichment(
                 lead_id=lead.id,
                 emails=res.emails,

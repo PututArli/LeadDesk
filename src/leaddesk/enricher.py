@@ -405,10 +405,13 @@ class WebsiteEnricher:
                     check_mx=check_mx,
                     proxy_index=idx,
                 )
+                if control.is_stopped:
+                    return
                 await on_result(lead, res)
                 completed += 1
-                summary = res.primary_email or res.whatsapp_url or res.status
-                await on_log(f"[Enrich {completed}/{len(leads)}] {lead.business_name}: {summary}")
+                if not control.is_stopped:
+                    summary = res.primary_email or res.whatsapp_url or res.status
+                    await on_log(f"[Enrich {completed}/{len(leads)}] {lead.business_name}: {summary}")
 
         await asyncio.gather(*(worker(i, lead) for i, lead in enumerate(leads)))
         return completed
