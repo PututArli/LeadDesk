@@ -1,0 +1,51 @@
+====================================================================
+  LEADDESK - PANDUAN CARA PAKAI (TANPA IDE & TANPA INSTALL PYTHON)
+====================================================================
+
+PENTING - WAJIB EKSTRAK DULU!
+Jangan klik LeadDesk.exe langsung dari dalam file ZIP.
+
+LANGKAH 1: EKSTRAK FILE ZIP
+1. Klik kanan file "LeadDesk-Portable-Windows.zip".
+2. Pilih "Extract All..." (atau "Ekstrak Semua...").
+3. Klik tombol "Extract".
+4. Pindahkan folder hasil ekstrak "LeadDesk" ke tempat yang mudah diingat
+   (misalnya di Documents atau D:\LeadDesk).
+
+LANGKAH 2: JALANKAN LEADDESK
+1. Buka folder "LeadDesk" hasil ekstrak tadi.
+2. Klik dua kali file "LeadDesk.exe".
+3. Jika muncul layar biru Windows bertuliskan "Windows protected your PC":
+   - Klik tulisan "More info" (Info selengkapnya).
+   - Lalu klik tombol "Run anyway" (Tetap jalankan).
+   (Ini wajar karena LeadDesk adalah aplikasi lokal pribadi tanpa
+   sertifikat berbayar Microsoft.)
+4. Tunggu sekitar 3-5 detik.
+   Browser (Chrome atau Microsoft Edge) akan otomatis membuka halaman
+   LeadDesk di alamat http://127.0.0.1:8000 (atau port kosong berikutnya).
+
+CATATAN SAAT APLIKASI BERJALAN:
+- Biarkan jendela hitam LeadDesk tetap terbuka (boleh di-minimize)
+  selama kamu memakai aplikasi di browser.
+- Jika sudah selesai, tutup tab browser lalu tutup jendela hitamnya.
+
+LANGKAH 3 (OPSIONAL): BUAT IKON DI DESKTOP
+Agar besok-besok tidak perlu cari folder lagi:
+1. Klik dua kali file "Buat_Shortcut_Desktop.bat" di folder ini.
+2. Ikon "LeadDesk" otomatis muncul di layar Desktop kamu.
+3. Selanjutnya cukup klik dua kali ikon LeadDesk di Desktop.
+
+LOKASI DATA & BACKUP:
+- Semua data hasil pencarian dan scraping tersimpan lokal di laptopmu
+  sendiri pada folder "data\leaddesk.db" (di dalam folder LeadDesk ini).
+- Kamu juga bisa mengunduh cadangan database kapan saja lewat tab
+  "Setelan" -> "Unduh Backup (.db)" di dalam aplikasi.
+
+KENDALA UMUM:
+- Browser tidak terbuka otomatis?
+  Buka Chrome/Edge manual lalu ketik alamat yang tertera di jendela
+  hitam (biasanya http://127.0.0.1:8000).
+- Antivirus menahan LeadDesk.exe?
+  Izinkan/whitelist folder LeadDesk karena aplikasi dibuat dengan
+  PyInstaller dan hanya berjalan secara lokal di laptopmu sendiri.
+====================================================================

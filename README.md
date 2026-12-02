@@ -6,29 +6,39 @@ Semua data disimpan di komputermu sendiri dalam satu file SQLite (`data/leaddesk
 
 ---
 
-## Cara Menjalankan Tanpa IDE (Untuk Laptop Biasa)
+## Cara Menjalankan di Laptop Awam (Tanpa IDE)
 
-LeadDesk bisa dijalankan langsung di laptop yang **tidak punya IDE (VS Code / PyCharm / dsb.)**. Pilih salah satu dari 2 cara berikut:
+Pengguna awam **tidak perlu mengerti Git, terminal, maupun IDE (VS Code / PyCharm)**. Ada 2 cara paling mudah:
 
-### Opsi 1: 1 Klik via `run.bat` (Otomatis Siapkan Python & Paket)
-Cocok jika laptop tujuan tersambung internet saat pertama kali membuka LeadDesk.
-1. Salin folder `LeadDesk` ke laptop tujuan (misalnya ke `D:\LeadDesk` atau `Documents\LeadDesk`).
-2. Klik dua kali **`run.bat`**.
-   - Jika Python 3.11+ belum terpasang, `run.bat` otomatis mencoba memasang **Python 3.13** lewat `winget` (atau memberi arahan instalasi singkat dari python.org jika offline).
-   - Jika `.venv` belum ada atau folder habis dipindahkan/di-rename, `run.bat` otomatis membangun ulang `.venv` dan memasang paket yang dibutuhkan.
-   - Server langsung aktif dan browser otomatis membuka **`http://127.0.0.1:8000`** (jika port `8000` sedang dipakai aplikasi lain, LeadDesk otomatis pindah ke port kosong berikutnya seperti `8001`).
-3. *(Opsional)* Klik dua kali **`buat_shortcut_desktop.bat`** agar muncul ikon **LeadDesk** langsung di Desktop.
-4. Untuk menutup aplikasi, tekan `Ctrl + C` di jendela terminal atau tutup jendelanya.
+### Cara 1 (Paling Enak & Disarankan): Kirim 1 File ZIP Portable (`.exe`)
+Cocok untuk laptop yang **tidak punya IDE dan tidak punya Python sama sekali**.
 
-### Opsi 2: Paket Portable `.exe` (Tanpa IDE dan Tanpa Python Sama Sekali)
-Cocok untuk dibagikan ke laptop lain yang sama sekali tidak punya IDE maupun Python.
-1. Di PC utama (yang sudah menjalankan `run.bat` minimal sekali), klik dua kali **`build_portable.bat`**.
-2. Tunggu proses PyInstaller selesai. Paket portable jadi di folder **`dist\LeadDesk\`** dengan file **`LeadDesk.exe`**.
-3. Kompres (ZIP) seluruh folder `dist\LeadDesk`, lalu kirim dan ekstrak di laptop tujuan.
-4. Di laptop tujuan, cukup klik dua kali **`LeadDesk.exe`**:
-   - Browser langsung terbuka ke dashboard LeadDesk.
-   - Database lokal tersimpan otomatis di samping file aplikasi (`dist\LeadDesk\data\leaddesk.db`).
-   - Scraping Google Maps otomatis memakai Google Chrome atau Microsoft Edge yang sudah ada di Windows laptop tujuan.
+**A. Tugas kamu (pengirim) - cukup sekali di PC utama:**
+1. Pastikan `run.bat` pernah dijalankan minimal sekali di PC utama.
+2. Klik dua kali **`build_portable.bat`** lalu tunggu sampai selesai.
+3. Ambil 1 file jadi di **`dist\LeadDesk-Portable-Windows.zip`** (di dalamnya sudah otomatis ada `LeadDesk.exe`, panduan `BACA_DULU_CARA_PAKAI.txt`, dan `Buat_Shortcut_Desktop.bat`).
+4. Kirim file ZIP tersebut ke laptop tujuan lewat **Google Drive**, **Flashdisk**, **Telegram**, **WhatsApp (kirim sebagai Dokumen)**, atau unggah ke **GitHub Releases**.
+
+**B. Tugas pengguna laptop tujuan (cukup 4 langkah klik):**
+1. Unduh atau salin file **`LeadDesk-Portable-Windows.zip`** ke laptop (misal di folder `Downloads` atau `Documents`).
+2. **Klik kanan** file ZIP tersebut -> pilih **`Extract All...`** -> klik **`Extract`**. *(Penting: jangan buka aplikasi langsung dari dalam ZIP.)*
+3. Buka folder **`LeadDesk`** hasil ekstrak, lalu klik dua kali **`LeadDesk.exe`**.
+   - Jika muncul layar biru *"Windows protected your PC"* (Windows SmartScreen), klik **`More info`** lalu klik **`Run anyway`**.
+   - Tunggu 3-5 detik, browser (Chrome/Edge) otomatis membuka dashboard LeadDesk (`http://127.0.0.1:8000`, atau pindah otomatis ke `8001+` jika port sedang dipakai).
+   - Biarkan jendela hitam tetap terbuka (boleh di-minimize) selama memakai LeadDesk; tutup jendela hitamnya saat selesai.
+4. *(Opsional biar besok makin praktis)* Klik dua kali **`Buat_Shortcut_Desktop.bat`** di folder hasil ekstrak agar ikon **LeadDesk** muncul langsung di layar Desktop.
+
+---
+
+### Cara 2: Unduh dari GitHub Tanpa Git / Tanpa IDE (`Download ZIP` + `run.bat`)
+Cocok jika kamu membagikan link repositori GitHub dan laptop tujuan terhubung ke internet:
+1. Buka link repositori GitHub LeadDesk di browser.
+2. Klik tombol hijau **`<> Code`** -> pilih **`Download ZIP`**.
+3. **Klik kanan** file ZIP di folder `Downloads` -> pilih **`Extract All...`** -> klik **`Extract`**.
+4. Buka folder hasil ekstrak, lalu klik dua kali **`run.bat`**.
+   - Pada pemakaian pertama, `run.bat` otomatis memeriksa/memasang **Python 3.13** lewat `winget`, membuat `.venv`, memasang paket, lalu langsung membuka browser.
+   - Jika folder lupa diekstrak dari ZIP, `run.bat` otomatis memberi peringatan langkah yang benar.
+5. *(Opsional)* Klik dua kali **`buat_shortcut_desktop.bat`** agar muncul ikon **LeadDesk** di Desktop.
 
 ### Di Linux / macOS (Tanpa IDE)
 ```bash

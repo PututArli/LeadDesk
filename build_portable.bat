@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title LeadDesk - Build Portable EXE
+title LeadDesk - Build Paket Portable Siap Kirim
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 
@@ -45,15 +45,32 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [LeadDesk] Menyalin panduan pengguna awam dan pembuat shortcut Desktop...
+copy /y "packaging\BACA_DULU_CARA_PAKAI.txt" "dist\LeadDesk\BACA_DULU_CARA_PAKAI.txt" >nul
+copy /y "packaging\Buat_Shortcut_Desktop.bat" "dist\LeadDesk\Buat_Shortcut_Desktop.bat" >nul
+
+echo [LeadDesk] Mengemas folder menjadi 1 file ZIP siap kirim...
+if exist "dist\LeadDesk-Portable-Windows.zip" del /f /q "dist\LeadDesk-Portable-Windows.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\LeadDesk' -DestinationPath 'dist\LeadDesk-Portable-Windows.zip' -Force"
+
+if errorlevel 1 (
+    echo [LeadDesk] Peringatan: ZIP otomatis gagal dibuat, tapi folder dist\LeadDesk tetap siap dipakai.
+) else (
+    echo [LeadDesk] File ZIP siap kirim dibuat di: dist\LeadDesk-Portable-Windows.zip
+)
+
 echo.
 echo ====================================================================
-echo  Build portable selesai!
-echo  Hasil: %~dp0dist\LeadDesk\LeadDesk.exe
+echo  PAKET PORTABLE SIAP DIBAGIKAN!
+echo  File siap kirim : %~dp0dist\LeadDesk-Portable-Windows.zip
+echo  Folder uji lokal: %~dp0dist\LeadDesk\LeadDesk.exe
 echo.
-echo  Cara pakai di laptop lain ^(tanpa IDE dan tanpa Python^):
-echo  1. ZIP folder "dist\LeadDesk" lalu kirim ke laptop tujuan.
-echo  2. Ekstrak folder ZIP tersebut di laptop tujuan.
-echo  3. Klik dua kali "LeadDesk.exe" -> browser langsung terbuka!
+echo  Cara membagikan ke laptop orang awam ^(tanpa IDE dan tanpa Python^):
+echo  1. Kirim file "LeadDesk-Portable-Windows.zip" via Google Drive,
+echo     Telegram, WhatsApp ^(Dokumen^), flashdisk, atau GitHub Releases.
+echo  2. Di laptop penerima: klik kanan ZIP -> pilih "Extract All...".
+echo  3. Buka folder "LeadDesk" hasil ekstrak -> klik dua kali "LeadDesk.exe".
+echo  4. ^(Opsional^) Klik "Buat_Shortcut_Desktop.bat" agar muncul di Desktop.
 echo ====================================================================
 echo.
 pause

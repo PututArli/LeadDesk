@@ -175,7 +175,14 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
             path = Path(sys.executable).resolve().parent / "data" / "leaddesk.db"
         else:
             path = Path.cwd() / "data" / "leaddesk.db"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        if db_path is not None:
+            raise
+        fallback_root = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LeadDesk" / "data"
+        fallback_root.mkdir(parents=True, exist_ok=True)
+        path = fallback_root / "leaddesk.db"
     return path
 
 
