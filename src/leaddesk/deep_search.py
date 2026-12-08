@@ -39,7 +39,7 @@ from leaddesk.people_finder import (
     score_person_match,
     search_web_multi,
 )
-from leaddesk.scraper_maps import pick_user_agent
+from leaddesk.scraper_maps import GoogleMapsScraper, clean_maps_search_query, pick_user_agent
 from leaddesk.validator import (
     check_email_mx,
     is_valid_email_syntax,
@@ -1106,6 +1106,42 @@ class DeepSearchEngine:
             "maps_escalation_hint": clean_name,
         }
 
+    async def _fetch_osm_places(self, client: httpx.AsyncClient, query: str) -> list[dict[str, Any]]:
+        """Query OpenStreetMap Nominatim as a lightweight fallback place directory."""
+        try:
+            resp = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params={"q": query, "format": "jsonv2", "limit": 3, "addressdetails": 1},
+                headers={"User-Agent": WIKI_USER_AGENT, "Accept": "application/json"},
+                timeout=5.0,
+            )
+            if resp.status_code != 200:
+                return []
+            out: list[dict[str, Any]] = []
+            for item in (resp.json() or [])[:3]:
+                name = str(item.get("name") or item.get("display_name") or "").strip()
+                if not name:
+                    continue
+                lat = item.get("lat") or ""
+                lon = item.get("lon") or ""
+                out.append(
+                    {
+                        "business_name": name[:140],
+                        "category": str(item.get("type") or item.get("category") or "Lokasi").replace("_", " ").title(),
+                        "address": str(item.get("display_name") or "")[:240],
+                        "rating": None,
+                        "review_count": 0,
+                        "phone_normalized": "",
+                        "whatsapp_url": "",
+                        "website_url": "",
+                        "maps_url": f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}" if lat and lon else "",
+                        "source": "OpenStreetMap",
+                    }
+                )
+            return out
+        except Exception:
+            return []
+
     async def _investigate_topic(
         self,
         raw: str,
@@ -1113,34 +1149,66 @@ class DeepSearchEngine:
     ) -> dict[str, Any]:
         clean_target, extra_ctx = parse_person_query_context(raw)
         clean_target = clean_target or raw
+        # Split slash aliases like 'Indonesia Trans Network / ITN' so primary query stays sharp
+        alias_parts = [p.strip() for p in re.split(r"\s*/\s*", clean_target) if p.strip()]
+        primary_q = alias_parts[0] if alias_parts else clean_target
+        web_search_q = clean_maps_search_query(raw)
         city_ctx = extra_ctx[0] if len(extra_ctx) >= 1 else ""
         company_ctx = extra_ctx[1] if len(extra_ctx) >= 2 else ""
 
         await self._step(
             on_progress,
             "multi_source",
-            f"Menggali sumber global & verifikasi entitas (Indeks web, sosmed terverifikasi, Wikipedia, Wikidata, berita, HDX/Zenodo & Crossref) untuk '{raw}'...",
+            f"Mencari '{primary_q}' di Web (Bing RSS/Yahoo/DDG), Google Maps, OpenStreetMap, Wikipedia, berita, dataset & profil sosial...",
         )
         finder = PeopleFinder(timeout_sec=self.timeout_sec)
+        maps_scraper = GoogleMapsScraper()
+
         async with httpx.AsyncClient(
             headers=self._headers(),
             follow_redirects=True,
             timeout=httpx.Timeout(self.timeout_sec),
         ) as client:
-            wiki, web_results, people_res, hdx_files, zenodo_files, crossref_docs = await asyncio.gather(
-                self._fetch_wikipedia(client, clean_target, strict_person=False),
-                self._fetch_web_search(client, raw),
+            wiki, web_results_primary, web_results_full, maps_places, osm_places, people_res, hdx_files, zenodo_files, crossref_docs = await asyncio.gather(
+                self._fetch_wikipedia(client, primary_q, strict_person=False),
+                self._fetch_web_search(client, primary_q),
+                self._fetch_web_search(client, web_search_q) if web_search_q.lower() != primary_q.lower() else asyncio.sleep(0, result=[]),
+                maps_scraper.quick_search(primary_q, limit=3, timeout_sec=14.0),
+                self._fetch_osm_places(client, primary_q),
                 finder.lookup(
-                    full_name=clean_target,
+                    full_name=primary_q,
                     city=city_ctx,
                     company=company_ctx,
                     check_mx=False,
                     require_human_wikidata=False,
                 ),
-                search_hdx_datasets(client, raw, rows=4),
-                search_zenodo_records(client, raw, size=4),
-                search_crossref_works(client, raw, rows=4),
+                search_hdx_datasets(client, primary_q, rows=4),
+                search_zenodo_records(client, primary_q, size=4),
+                search_crossref_works(client, primary_q, rows=4),
+                return_exceptions=True,
             )
+
+        wiki = wiki if isinstance(wiki, dict) else {}
+        web_results_primary = web_results_primary if isinstance(web_results_primary, list) else []
+        web_results_full = web_results_full if isinstance(web_results_full, list) else []
+        maps_places = maps_places if isinstance(maps_places, list) else []
+        osm_places = osm_places if isinstance(osm_places, list) else []
+        people_res = people_res if isinstance(people_res, dict) else {}
+        hdx_files = hdx_files if isinstance(hdx_files, list) else []
+        zenodo_files = zenodo_files if isinstance(zenodo_files, list) else []
+        crossref_docs = crossref_docs if isinstance(crossref_docs, list) else []
+
+        web_results: list[dict[str, str]] = []
+        seen_web: set[str] = set()
+        for item in web_results_primary + web_results_full:
+            u = item.get("url") or ""
+            if u and u not in seen_web:
+                seen_web.add(u)
+                web_results.append(item)
+
+        places_found: list[dict[str, Any]] = list(maps_places)
+        if not places_found and osm_places:
+            places_found = list(osm_places)
 
         summary_p = people_res.get("summary") or {}
         news = people_res.get("news_articles") or []
@@ -1152,7 +1220,7 @@ class DeepSearchEngine:
         ]
         direct_files = list(hdx_files) + list(zenodo_files)
 
-        # Combine web search + Google News (Global+ID) + Crossref publications cleanly
+        # Combine web search + Google News + Crossref publications cleanly
         merged_web: list[dict[str, str]] = []
         seen_urls: set[str] = set()
         for item in list(web_results) + list(news) + list(crossref_docs):
@@ -1161,16 +1229,24 @@ class DeepSearchEngine:
                 seen_urls.add(u)
                 merged_web.append(item)
 
-        crawl_targets = [
-            r["url"]
-            for r in web_results
-            if not any(skip in r["url"].lower() for skip in ("wikipedia.org", "youtube.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com"))
-        ][:2]
-        if not crawl_targets and summary_p.get("website_url"):
-            crawl_targets = [summary_p["website_url"]]
+        # Prioritize official business website discovered on Google Maps, then top organic web results
+        crawl_targets: list[str] = []
+        for place in places_found:
+            pw = place.get("website_url") or ""
+            if pw and pw not in crawl_targets:
+                crawl_targets.append(pw)
+        for r in web_results:
+            u = r["url"]
+            if not any(skip in u.lower() for skip in ("wikipedia.org", "youtube.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com")):
+                if u not in crawl_targets:
+                    crawl_targets.append(u)
+        if summary_p.get("website_url") and summary_p["website_url"] not in crawl_targets:
+            crawl_targets.append(summary_p["website_url"])
+        crawl_targets = crawl_targets[:2]
 
         all_emails: list[str] = list(summary_p.get("emails") or [])
-        wa_url = summary_p.get("whatsapp_url") or ""
+        wa_url = summary_p.get("whatsapp_url") or next((p.get("whatsapp_url") for p in places_found if p.get("whatsapp_url")), "")
+        phone_norm = next((p.get("phone_normalized") for p in places_found if p.get("phone_normalized")), "")
         socials: dict[str, str] = {
             "instagram_url": summary_p.get("instagram_url") or "",
             "facebook_url": summary_p.get("facebook_url") or "",
@@ -1179,10 +1255,14 @@ class DeepSearchEngine:
         }
         people: list[dict[str, Any]] = list(people_res.get("website_team") or [])
         pages_checked: list[str] = []
-        primary_site = summary_p.get("website_url") or (crawl_targets[0] if crawl_targets else "")
+        primary_site = (
+            next((p.get("website_url") for p in places_found if p.get("website_url")), "")
+            or summary_p.get("website_url")
+            or (crawl_targets[0] if crawl_targets else "")
+        )
 
         if crawl_targets:
-            await self._step(on_progress, "deep_crawl", f"Memperkaya kontak & entitas dari {len(crawl_targets)} situs web teratas...")
+            await self._step(on_progress, "deep_crawl", f"Mengambil kontak, email & medsos dari {len(crawl_targets)} situs web teratas...")
             enricher = WebsiteEnricher(timeout_sec=7.0)
             enrich_results = await asyncio.gather(
                 *(enricher.enrich_url(u, check_mx=False) for u in crawl_targets),
@@ -1212,29 +1292,56 @@ class DeepSearchEngine:
             mx_valid = await asyncio.to_thread(check_email_mx, merged_emails[0])
 
         found_plat_count = len(platforms)
-        headline = wiki.get("title") or summary_p.get("full_name") or raw
-        summary = (
-            wiki.get("extract")
-            or summary_p.get("bio")
-            or (
-                merged_web[0]["snippet"]
-                if merged_web and merged_web[0].get("snippet")
-                else f"Ditemukan {found_plat_count} akun terverifikasi dan {len(merged_web)} referensi berita/web untuk '{raw}'."
-            )
+        top_place = places_found[0] if places_found else None
+        headline = (
+            (top_place.get("business_name") if top_place else "")
+            or wiki.get("title")
+            or (web_results[0].get("title") if web_results else "")
+            or summary_p.get("full_name")
+            or raw
         )
+        place_summary = ""
+        if top_place:
+            parts = [
+                top_place.get("category") or "",
+                top_place.get("address") or "",
+                f"Rating {top_place['rating']} ({top_place.get('review_count', 0)} ulasan)" if top_place.get("rating") else "",
+            ]
+            place_summary = " | ".join(p for p in parts if p)
+        summary = (
+            place_summary
+            or wiki.get("extract")
+            or (merged_web[0]["snippet"] if merged_web and merged_web[0].get("snippet") else "")
+            or summary_p.get("bio")
+            or f"Ditemukan {len(places_found)} lokasi Maps, {found_plat_count} akun terverifikasi, dan {len(merged_web)} hasil web untuk '{raw}'."
+        )
+
+        search_links = list(people_res.get("search_links") or build_public_search_links(
+            full_name=primary_q, company=company_ctx, city=city_ctx
+        ))
+        maps_search_link = {
+            "label": "Google Maps",
+            "url": f"https://www.google.com/maps/search/{quote_plus(primary_q)}",
+        }
+        if not any(l.get("label") == "Google Maps" for l in search_links):
+            search_links.insert(0, maps_search_link)
 
         return {
             "headline": headline,
             "summary": summary,
             "key_facts": [
-                {"label": "Target Global", "value": raw},
-                {"label": "Referensi Wiki", "value": f"{wiki['title']} ({wiki['lang']})" if wiki else "Tidak ada artikel langsung"},
+                {"label": "Target", "value": raw},
+                {
+                    "label": "Google Maps / Lokasi",
+                    "value": f"{top_place['business_name']} ({top_place['category'] or 'Bisnis'})" if top_place else "Tidak ditemukan langsung",
+                },
+                {"label": "Website Resmi", "value": primary_site or "-"},
                 {"label": "Akun Terverifikasi", "value": str(found_plat_count)},
-                {"label": "Berita & Publikasi", "value": str(len(merged_web))},
-                {"label": "Dataset / File Langsung", "value": str(len(direct_files))},
-                {"label": "Profil Akademik", "value": str(len(academics))},
+                {"label": "Hasil Web & Berita", "value": str(len(merged_web))},
+                {"label": "Dataset / Akademik", "value": f"{len(direct_files)} file / {len(academics)} profil"},
             ],
             "technical": {
+                "maps_places": places_found,
                 "direct_files": direct_files,
                 "wikipedia": wiki,
                 "wikidata": wikidata,
@@ -1247,14 +1354,13 @@ class DeepSearchEngine:
                 "primary_email": merged_emails[0] if merged_emails else "",
                 "email_mx_valid": mx_valid,
                 "whatsapp_url": wa_url,
+                "phone_normalized": phone_norm,
                 "website_url": primary_site,
                 **socials,
             },
             "people": people,
             "platforms": platforms,
             "web_results": merged_web,
-            "search_links": people_res.get("search_links") or build_public_search_links(
-                full_name=clean_target, company=company_ctx, city=city_ctx
-            ),
-            "maps_escalation_hint": clean_target,
+            "search_links": search_links,
+            "maps_escalation_hint": primary_q,
         }

@@ -46,6 +46,8 @@
     sseLeadsTimer: null,
     drawerMode: null,
     drawerTargetId: null,
+    drawerOriginalNote: "",
+    hasAnyDbData: false,
     deepMode: "auto",
     deepEventSource: null,
     deepCurrentResult: null,
@@ -116,13 +118,37 @@
       .replace(/'/g, "&#39;");
   }
 
-  function triggerDownload(url) {
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", "");
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  async function triggerDownload(url) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        let message = `Gagal mengunduh file (${response.status})`;
+        try {
+          const errJson = await response.json();
+          if (errJson && errJson.detail) message = errJson.detail;
+        } catch {
+          // Ignore non-JSON error body.
+        }
+        showToast(message, "error");
+        return false;
+      }
+      const blob = await response.blob();
+      const cd = response.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i);
+      const filename = match ? decodeURIComponent(match[1].replace(/"/g, "").trim()) : "leaddesk-export";
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+      return true;
+    } catch (err) {
+      showToast(`Unduhan gagal: ${err.message}`, "error");
+      return false;
+    }
   }
 
   async function copyText(text, label = "Teks") {
@@ -290,6 +316,14 @@
       if (el("statWithSocial")) el("statWithSocial").textContent = String(stats.with_social ?? 0);
       if (el("statHighRated")) el("statHighRated").textContent = String(stats.high_rated ?? 0);
       el("statStarred").textContent = String(stats.starred ?? 0);
+
+      const totalRecords =
+        total +
+        Number(stats.total_people ?? 0) +
+        Number(stats.total_jobs ?? 0) +
+        Number(stats.total_investigations ?? state.investigations.length ?? 0);
+      state.hasAnyDbData = totalRecords > 0;
+      syncDatabaseActionButtons();
     }
 
     if (Array.isArray(cities)) {
@@ -425,6 +459,71 @@
       extraBtn.textContent = extraCount > 0 ? `Filter Lanjutan (${extraCount})` : "Filter Lanjutan";
       extraBtn.setAttribute("aria-pressed", String(extraCount > 0));
     }
+
+    const resetBtn = el("resetFiltersBtn");
+    if (resetBtn) {
+      resetBtn.disabled = !hasActiveFilter();
+    }
+  }
+
+  function syncDatabaseActionButtons() {
+    const hasData = state.hasAnyDbData || state.leads.length > 0 || state.peopleSaved.length > 0 || state.jobs.length > 0 || state.investigations.length > 0;
+    const backupBtn = el("downloadBackupBtn");
+    const resetBtn = el("requestResetBtn");
+    if (backupBtn) {
+      backupBtn.disabled = !hasData;
+      backupBtn.title = hasData ? "Unduh cadangan database SQLite" : "Belum ada data untuk di-backup";
+    }
+    if (resetBtn) {
+      resetBtn.disabled = !hasData;
+      resetBtn.title = hasData ? "Kosongkan seluruh database lokal" : "Database sudah kosong";
+    }
+    if (!hasData && el("confirmResetBox")) {
+      el("confirmResetBox").hidden = true;
+    }
+  }
+
+  function syncLeadActionButtons() {
+    const hasLeads = state.leads.length > 0;
+    const emailsCount = new Set(state.leads.map((x) => x.primary_email).filter(Boolean)).size;
+    ["exportXlsxBtn", "exportCsvBtn", "exportJsonBtn"].forEach((id) => {
+      const btn = el(id);
+      if (!btn) return;
+      btn.disabled = !hasLeads;
+      btn.title = hasLeads ? `Ekspor ${state.leads.length} data bisnis` : "Tidak ada data bisnis untuk diekspor";
+    });
+    const copyBtn = el("copyEmailsBtn");
+    if (copyBtn) {
+      copyBtn.disabled = emailsCount === 0;
+      copyBtn.textContent = emailsCount > 0 ? `Salin Email (${emailsCount})` : "Salin Email";
+      copyBtn.title = emailsCount > 0 ? `Salin ${emailsCount} email unik` : "Tidak ada email pada daftar ini";
+    }
+  }
+
+  function syncPeopleActionButtons() {
+    const hasPeople = state.peopleSaved.length > 0;
+    ["exportPeopleXlsxBtn", "exportPeopleCsvBtn", "exportPeopleJsonBtn"].forEach((id) => {
+      const btn = el(id);
+      if (!btn) return;
+      btn.disabled = !hasPeople;
+      btn.title = hasPeople ? `Ekspor ${state.peopleSaved.length} profil tersimpan` : "Belum ada profil tersimpan untuk diekspor";
+    });
+  }
+
+  function syncPeopleLookupSubmitState() {
+    const btn = el("runPeopleLookupBtn");
+    if (!btn || btn.textContent === "Menelusuri...") return;
+    const hasAny = ["pFullName", "pUsername", "pEmail", "pDomain"].some(
+      (id) => el(id) && el(id).value.trim().length > 0
+    );
+    btn.disabled = !hasAny;
+  }
+
+  function syncDrawerNoteState() {
+    const btn = el("saveDrawerNoteBtn");
+    const input = el("drawerNoteInput");
+    if (!btn || !input) return;
+    btn.disabled = input.value.trim() === (state.drawerOriginalNote || "").trim();
   }
 
   function resetLeadFilters(reload = true) {
@@ -569,6 +668,8 @@
 
   function renderLeadsTable() {
     el("leadsCountLabel").textContent = `Menampilkan ${state.leads.length} dari ${state.totalLeads} data`;
+    syncLeadActionButtons();
+    syncDatabaseActionButtons();
 
     if (state.leads.length === 0) {
       const filtered = hasActiveFilter();
@@ -662,7 +763,9 @@
     state.lastFocusTrigger = trigger || document.activeElement;
     el("drawerCategory").textContent = `${lead.category || "Bisnis Lokal"}${lead.city ? " / " + lead.city : ""}`;
     el("drawerTitle").textContent = lead.business_name;
-    el("drawerNoteInput").value = lead.notes || "";
+    state.drawerOriginalNote = lead.notes || "";
+    el("drawerNoteInput").value = state.drawerOriginalNote;
+    syncDrawerNoteState();
 
     const starBtn = el("drawerStarBtn");
     starBtn.setAttribute("aria-pressed", lead.is_starred ? "true" : "false");
@@ -725,7 +828,9 @@
     state.lastFocusTrigger = trigger || document.activeElement;
     el("drawerCategory").textContent = `${person.role || "Profil Publik"}${person.company ? " / " + person.company : ""}`;
     el("drawerTitle").textContent = person.full_name;
-    el("drawerNoteInput").value = person.notes || "";
+    state.drawerOriginalNote = person.notes || "";
+    el("drawerNoteInput").value = state.drawerOriginalNote;
+    syncDrawerNoteState();
 
     const starBtn = el("drawerStarBtn");
     starBtn.setAttribute("aria-pressed", person.is_starred ? "true" : "false");
@@ -840,6 +945,10 @@
     const s = data.summary || {};
 
     el("dossierName").textContent = s.full_name || "Profil Publik";
+    const saveDossierBtn = el("saveDossierBtn");
+    if (saveDossierBtn) {
+      saveDossierBtn.disabled = !(s.full_name || s.username || s.primary_email);
+    }
     const metaParts = [
       s.username ? `@${s.username}` : "",
       s.company || "",
@@ -938,6 +1047,8 @@
   }
 
   function renderSavedPeople() {
+    syncPeopleActionButtons();
+    syncDatabaseActionButtons();
     const grid = el("peopleSavedGrid");
     if (state.peopleSaved.length === 0) {
       el("peopleSavedEmpty").hidden = false;
@@ -977,6 +1088,12 @@
   }
 
   function initPeopleExplorer() {
+    ["pFullName", "pUsername", "pEmail", "pDomain"].forEach((id) => {
+      const node = el(id);
+      if (node) node.addEventListener("input", syncPeopleLookupSubmitState);
+    });
+    syncPeopleLookupSubmitState();
+
     el("peopleLookupForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const payload = {
@@ -1013,8 +1130,8 @@
         el("peopleErrorText").textContent = err.message;
         el("peopleErrorState").hidden = false;
       } finally {
-        btn.disabled = false;
         btn.textContent = "Telusuri Profil Publik";
+        syncPeopleLookupSubmitState();
       }
     });
 
@@ -1114,14 +1231,26 @@
     }
 
     el("exportPeopleXlsxBtn").addEventListener("click", () => {
+      if (state.peopleSaved.length === 0) {
+        showToast("Belum ada profil tersimpan untuk diekspor.", "error");
+        return;
+      }
       const qs = peopleExportQuery();
       triggerDownload(`/api/people/export/xlsx${qs ? "?" + qs : ""}`);
     });
     el("exportPeopleCsvBtn").addEventListener("click", () => {
+      if (state.peopleSaved.length === 0) {
+        showToast("Belum ada profil tersimpan untuk diekspor.", "error");
+        return;
+      }
       const qs = peopleExportQuery();
       triggerDownload(`/api/people/export/csv${qs ? "?" + qs : ""}`);
     });
     el("exportPeopleJsonBtn").addEventListener("click", () => {
+      if (state.peopleSaved.length === 0) {
+        showToast("Belum ada profil tersimpan untuk diekspor.", "error");
+        return;
+      }
       const qs = peopleExportQuery();
       triggerDownload(`/api/people/export/json${qs ? "?" + qs : ""}`);
     });
@@ -1328,9 +1457,11 @@
 
   function syncScrapeLockState() {
     const locked = state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus);
+    const kwReady = el("inputKeyword") ? el("inputKeyword").value.trim().length >= 2 : false;
+    const cityReady = el("inputCities") ? el("inputCities").value.trim().length > 0 : false;
     const btn = el("startScrapeBtn");
     if (btn) {
-      btn.disabled = locked;
+      btn.disabled = locked || !kwReady || !cityReady;
       if (state.isSubmittingScrape) {
         btn.textContent = "Memulai...";
       } else if (state.activeJobStatus === "paused") {
@@ -1345,12 +1476,14 @@
       const node = el(id);
       if (node) node.disabled = locked;
     });
-    document.querySelectorAll(".preset-btn[data-preset]").forEach((pBtn) => {
-      pBtn.disabled = locked;
-    });
     document.querySelectorAll('button[data-job-action="enrich"]').forEach((eBtn) => {
-      eBtn.disabled = locked;
+      const hasSaved = Number(eBtn.dataset.saved || 0) > 0;
+      eBtn.disabled = locked || !hasSaved;
     });
+    const escalateBtn = el("deepEscalateMapsBtn");
+    if (escalateBtn && !escalateBtn.hidden) {
+      escalateBtn.disabled = locked;
+    }
   }
 
   async function hydrateActiveJobLogs(jobId) {
@@ -1477,6 +1610,7 @@
   }
 
   function renderJobsCards() {
+    syncDatabaseActionButtons();
     if (state.jobs.length === 0) {
       el("jobsEmptyState").hidden = false;
       el("jobsTableWrap").hidden = true;
@@ -1491,6 +1625,7 @@
     state.jobs.forEach((job) => {
       const info = statusTagInfo(job.status);
       const isActive = isJobActiveStatus(job.status);
+      const canEnrich = !anyActive && Number(job.total_saved || 0) > 0;
       const card = document.createElement("article");
       card.className = "job-card";
       card.innerHTML = `
@@ -1504,10 +1639,10 @@
         <div class="mono-text job-card-meta">${job.total_found} ditemukan / ${job.total_saved} unik / ${job.total_enriched} enrich</div>
         <div class="job-card-meta">${escapeHtml(job.progress_message || job.error_message || "")}</div>
         <div class="job-card-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-job-action="filter" data-id="${job.id}">Lihat Data</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-job-action="filter" data-id="${job.id}" ${Number(job.total_saved || 0) === 0 ? "disabled" : ""}>Lihat Data</button>
           ${
             !isActive
-              ? `<button type="button" class="btn btn-secondary btn-sm" data-job-action="enrich" data-id="${job.id}" ${anyActive ? "disabled" : ""}>Enrich Ulang</button>`
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-job-action="enrich" data-id="${job.id}" data-saved="${job.total_saved || 0}" ${canEnrich ? "" : "disabled"}>Enrich Ulang</button>`
               : `<button type="button" class="btn btn-danger btn-sm" data-job-action="stop" data-id="${job.id}">Hentikan</button>`
           }
           <button type="button" class="btn btn-danger btn-sm" data-job-action="delete" data-id="${job.id}">Hapus</button>
@@ -1518,6 +1653,12 @@
   }
 
   function initScrapeForm() {
+    ["inputKeyword", "inputCities"].forEach((id) => {
+      const node = el(id);
+      if (node) node.addEventListener("input", syncScrapeLockState);
+    });
+    syncScrapeLockState();
+
     el("toggleAdvancedScrapeBtn").addEventListener("click", () => {
       const box = el("advancedScrapeOptions");
       const open = box.hidden;
@@ -1835,14 +1976,26 @@
     });
 
     el("exportXlsxBtn").addEventListener("click", () => {
+      if (state.leads.length === 0) {
+        showToast("Tidak ada data bisnis untuk diekspor.", "error");
+        return;
+      }
       const qs = buildFilterQuery().toString();
       triggerDownload(`/api/export/xlsx${qs ? "?" + qs : ""}`);
     });
     el("exportCsvBtn").addEventListener("click", () => {
+      if (state.leads.length === 0) {
+        showToast("Tidak ada data bisnis untuk diekspor.", "error");
+        return;
+      }
       const qs = buildFilterQuery().toString();
       triggerDownload(`/api/export/csv${qs ? "?" + qs : ""}`);
     });
     el("exportJsonBtn").addEventListener("click", () => {
+      if (state.leads.length === 0) {
+        showToast("Tidak ada data bisnis untuk diekspor.", "error");
+        return;
+      }
       const qs = buildFilterQuery().toString();
       triggerDownload(`/api/export/json${qs ? "?" + qs : ""}`);
     });
@@ -1978,12 +2131,15 @@
       if (e.target === detailDrawer) closeDetailDrawer();
     });
 
+    el("drawerNoteInput").addEventListener("input", syncDrawerNoteState);
+
     el("drawerNoteForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.drawerTargetId) return;
       const saveBtn = el("saveDrawerNoteBtn");
       if (saveBtn.disabled) return;
       saveBtn.disabled = true;
+      const newNote = el("drawerNoteInput").value.trim();
       const endpoint =
         state.drawerMode === "person"
           ? `/api/people/${state.drawerTargetId}`
@@ -1991,8 +2147,9 @@
       try {
         await api(endpoint, {
           method: "PATCH",
-          body: JSON.stringify({ notes: el("drawerNoteInput").value.trim() }),
+          body: JSON.stringify({ notes: newNote }),
         });
+        state.drawerOriginalNote = newNote;
         showToast("Catatan riset disimpan.", "ok");
         if (state.drawerMode === "person") {
           loadSavedPeople();
@@ -2002,7 +2159,7 @@
       } catch (err) {
         showToast(err.message, "error");
       } finally {
-        saveBtn.disabled = false;
+        syncDrawerNoteState();
       }
     });
 
@@ -2065,6 +2222,13 @@
       }
     });
 
+    const syncManualSubmit = () => {
+      const btn = el("submitManualLeadBtn");
+      if (btn) btn.disabled = el("mName").value.trim().length === 0;
+    };
+    el("mName").addEventListener("input", syncManualSubmit);
+    syncManualSubmit();
+
     el("manualLeadForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const submitBtn = el("submitManualLeadBtn");
@@ -2074,6 +2238,11 @@
         showToast("Nama Bisnis wajib diisi.", "error");
         el("mName").focus();
         return;
+      }
+
+      let websiteVal = el("mWebsite").value.trim();
+      if (websiteVal && !/^https?:\/\//i.test(websiteVal)) {
+        websiteVal = `https://${websiteVal}`;
       }
 
       const ratingRaw = el("mRating").value.trim();
@@ -2107,13 +2276,14 @@
             city: el("mCity").value.trim(),
             address: el("mAddress").value.trim(),
             phone_raw: el("mPhone").value.trim(),
-            website_url: el("mWebsite").value.trim(),
+            website_url: websiteVal,
             rating: ratingVal,
             review_count: reviewsVal,
             notes: el("mNotes").value.trim(),
           }),
         });
         el("manualLeadForm").reset();
+        syncManualSubmit();
         closeManualModal();
         updateStatsUi(res.stats);
         loadStats();
@@ -2127,7 +2297,7 @@
       } catch (err) {
         showToast(err.message, "error");
       } finally {
-        submitBtn.disabled = false;
+        syncManualSubmit();
       }
     });
 
@@ -2307,6 +2477,47 @@
         ${!contactChips.length && !urlRows.length ? '<span class="row-sub">Tidak ada email, WhatsApp, atau akun media sosial langsung pada target ini.</span>' : ""}
       </div>
     `);
+
+    const mapsPlaces = (result.technical && result.technical.maps_places) || [];
+    if (Array.isArray(mapsPlaces) && mapsPlaces.length > 0) {
+      blocks.push(`
+        <div class="sub-block">
+          <h3>Bisnis &amp; Lokasi Google Maps (${mapsPlaces.length})</h3>
+          <div class="web-result-list">
+            ${mapsPlaces
+              .map((pl) => {
+                const ratingBadge =
+                  pl.rating !== null && pl.rating !== undefined
+                    ? `<span class="status-tag is-ok mono-text">${escapeHtml(pl.rating)} (${escapeHtml(pl.review_count || 0)} ulasan)</span>`
+                    : `<span class="status-tag">${escapeHtml(pl.source || "Google Maps")}</span>`;
+                let webHost = "";
+                if (pl.website_url) {
+                  try {
+                    webHost = new URL(pl.website_url).hostname;
+                  } catch {
+                    webHost = "";
+                  }
+                }
+                return `
+                  <article class="web-result-item">
+                    <div class="platform-item-top">
+                      <strong>${escapeHtml(pl.business_name)}</strong>
+                      ${ratingBadge}
+                    </div>
+                    ${pl.category ? `<span class="row-sub">${escapeHtml(pl.category)}</span>` : ""}
+                    ${pl.address ? `<span class="row-sub">${escapeHtml(pl.address)}</span>` : ""}
+                    ${pl.whatsapp_url ? `<div><strong>WhatsApp:</strong> ${fullUrlLine(pl.whatsapp_url, "WhatsApp " + pl.business_name)}</div>` : pl.phone_normalized ? `<span class="row-sub mono-text">Telp: +${escapeHtml(pl.phone_normalized)}</span>` : ""}
+                    ${pl.website_url ? `<div><strong>Website:</strong> ${fullUrlLine(pl.website_url, "Website " + pl.business_name)}</div>` : ""}
+                    ${pl.maps_url ? `<div><strong>Lokasi Maps:</strong> ${fullUrlLine(pl.maps_url, "Link Maps")}</div>` : ""}
+                    ${webHost ? `<div class="form-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-deep-pivot="${escapeHtml(webHost)}" data-deep-pivot-mode="domain">Bedah Domain ${escapeHtml(webHost)}</button></div>` : ""}
+                  </article>
+                `;
+              })
+              .join("")}
+          </div>
+        </div>
+      `);
+    }
 
     const platforms = result.platforms || [];
     if (platforms.length > 0) {
@@ -3029,8 +3240,20 @@
 
     const escalateBtn = el("deepEscalateMapsBtn");
     escalateBtn.hidden = !(result.maps_escalation_hint || dtype === "topic");
+    escalateBtn.disabled = state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus);
     el("deepExportXlsxBtn").hidden = !invId;
+    el("deepExportXlsxBtn").disabled = !invId;
     el("deepExportJsonBtn").hidden = !invId;
+    el("deepExportJsonBtn").disabled = !invId;
+
+    const allLinks = collectAllDossierLinks(result);
+    const copyLinksBtn = el("deepCopyAllLinksBtn");
+    if (copyLinksBtn) {
+      copyLinksBtn.disabled = allLinks.length === 0;
+      copyLinksBtn.textContent = allLinks.length > 0 ? `Salin Semua Link (${allLinks.length})` : "Salin Semua Link";
+    }
+    const copyJsonBtn = el("copyRawJsonBtn");
+    if (copyJsonBtn) copyJsonBtn.disabled = !result;
 
     const facts = result.key_facts || [];
     el("deepFactsGrid").innerHTML = facts
@@ -3168,6 +3391,7 @@
   }
 
   function renderInvestigations() {
+    syncDatabaseActionButtons();
     const grid = el("invHistoryGrid");
     const empty = el("invEmptyState");
     const countLabel = el("invCountLabel");
@@ -3291,6 +3515,7 @@
         return;
       }
       if (hint) el("inputKeyword").value = hint;
+      syncScrapeLockState();
       el("inputCities").focus();
       showToast("Kata kunci disiapkan di Scraper Maps. Isi kota tujuan lalu mulai.", "ok");
     });
@@ -3452,7 +3677,22 @@
       }
     });
 
+    const backupBtn = el("downloadBackupBtn");
+    if (backupBtn) {
+      backupBtn.addEventListener("click", () => {
+        if (!state.hasAnyDbData) {
+          showToast("Database masih kosong, belum ada data untuk di-backup.", "error");
+          return;
+        }
+        triggerDownload("/api/backup/db");
+      });
+    }
+
     el("requestResetBtn").addEventListener("click", () => {
+      if (!state.hasAnyDbData) {
+        showToast("Database sudah kosong.", "info");
+        return;
+      }
       el("confirmResetBox").hidden = false;
     });
 

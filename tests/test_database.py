@@ -209,3 +209,23 @@ def test_extended_business_filters_and_api(tmp_path):
         assert st2["with_website"] + st2["without_website"] == st2["total_leads"]
         assert client.get("/api/leads?has_website=true").json()["total"] == st2["with_website"]
         assert client.get("/api/leads?no_website=true").json()["total"] == st2["without_website"]
+
+        # Filtered empty export must be rejected with 400 instead of downloading an empty file
+        assert client.get("/api/export/xlsx?city=KotaTidakAda").status_code == 400
+        assert client.get("/api/export/csv?city=KotaTidakAda").status_code == 400
+        assert client.get("/api/export/json?city=KotaTidakAda").status_code == 400
+
+
+def test_empty_database_blocks_empty_exports_and_backup(tmp_path):
+    from fastapi.testclient import TestClient
+    from leaddesk.main import create_app
+
+    app = create_app(db_path=tmp_path / "empty_guards.db")
+    with TestClient(app) as client:
+        assert client.get("/api/export/xlsx").status_code == 400
+        assert client.get("/api/export/csv").status_code == 400
+        assert client.get("/api/export/json").status_code == 400
+        assert client.get("/api/people/export/xlsx").status_code == 400
+        assert client.get("/api/people/export/csv").status_code == 400
+        assert client.get("/api/people/export/json").status_code == 400
+        assert client.get("/api/backup/db").status_code == 400

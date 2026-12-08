@@ -960,6 +960,7 @@ class LeadRepository:
                 ).one()
             )
             total_people = int(session.exec(select(func.count()).select_from(PersonProfile)).one())
+            total_investigations = int(session.exec(select(func.count()).select_from(Investigation)).one())
             return {
                 "total_leads": total_leads,
                 "with_whatsapp": with_whatsapp,
@@ -970,6 +971,7 @@ class LeadRepository:
                 "high_rated": high_rated,
                 "starred": starred,
                 "total_people": total_people,
+                "total_investigations": total_investigations,
                 "total_jobs": total_jobs,
                 "running_jobs": running_jobs,
             }

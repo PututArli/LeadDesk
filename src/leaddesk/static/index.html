@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
     >
   </noscript>
-  <link rel="stylesheet" href="/static/styles.css?v=20261208c">
+  <link rel="stylesheet" href="/static/styles.css?v=20261208e">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
@@ -235,7 +235,7 @@
             </div>
 
             <div class="field field-submit">
-              <button type="submit" class="btn btn-primary" id="startScrapeBtn">Mulai Scraping</button>
+              <button type="submit" class="btn btn-primary" id="startScrapeBtn" disabled>Mulai Scraping</button>
             </div>
           </div>
 
@@ -369,10 +369,10 @@
             </button>
 
             <div class="toolbar-exports">
-              <button type="button" class="btn btn-ghost btn-sm" id="copyEmailsBtn">Salin Email</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportXlsxBtn">Excel</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">CSV</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportJsonBtn">JSON</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="copyEmailsBtn" disabled>Salin Email</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportXlsxBtn" disabled>Excel</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn" disabled>CSV</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportJsonBtn" disabled>JSON</button>
             </div>
           </div>
 
@@ -430,7 +430,7 @@
                   <span>Hanya yang Punya Catatan</span>
                 </label>
               </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="resetFiltersBtn">Reset Semua Filter</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="resetFiltersBtn" disabled>Reset Semua Filter</button>
             </div>
           </div>
 
@@ -514,7 +514,7 @@
                 <input id="pCheckMx" type="checkbox" role="switch" checked>
                 <span>Cek MX</span>
               </label>
-              <button type="submit" class="btn btn-primary" id="runPeopleLookupBtn">Telusuri Profil Publik</button>
+              <button type="submit" class="btn btn-primary" id="runPeopleLookupBtn" disabled>Telusuri Profil Publik</button>
             </div>
           </div>
         </form>
@@ -579,9 +579,9 @@
             </div>
             <div class="toolbar-exports">
               <button type="button" class="btn btn-ghost btn-sm" id="fltPeopleStarred" aria-pressed="false">Hanya Favorit</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleXlsxBtn">Excel</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleCsvBtn">CSV</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleJsonBtn">JSON</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleXlsxBtn" disabled>Excel</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleCsvBtn" disabled>CSV</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPeopleJsonBtn" disabled>JSON</button>
             </div>
           </div>
 
@@ -677,8 +677,8 @@
             </div>
 
             <div class="backup-row">
-              <a class="btn btn-secondary" id="downloadBackupBtn" href="/api/backup/db" download>Unduh Backup (.db)</a>
-              <button type="button" class="btn btn-danger" id="requestResetBtn">Kosongkan Data</button>
+              <button type="button" class="btn btn-secondary" id="downloadBackupBtn" disabled>Unduh Backup (.db)</button>
+              <button type="button" class="btn btn-danger" id="requestResetBtn" disabled>Kosongkan Data</button>
             </div>
 
             <div class="confirm-box" id="confirmResetBox" hidden>
@@ -842,7 +842,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="cancelManualModalBtn">Batal</button>
-          <button type="submit" class="btn btn-primary" id="submitManualLeadBtn">Simpan Data</button>
+          <button type="submit" class="btn btn-primary" id="submitManualLeadBtn" disabled>Simpan Data</button>
         </div>
       </form>
     </div>
@@ -850,6 +850,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="/static/app.js?v=20261208c" defer></script>
+  <script src="/static/app.js?v=20261208e" defer></script>
 </body>
 </html>

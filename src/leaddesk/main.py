@@ -209,6 +209,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def download_database_backup():
         if not resolved_path.exists():
             raise HTTPException(status_code=404, detail="File database belum tersedia")
+        st = repo.get_stats()
+        total_records = (
+            st.get("total_leads", 0)
+            + st.get("total_people", 0)
+            + st.get("total_jobs", 0)
+            + st.get("total_investigations", 0)
+        )
+        if total_records == 0:
+            raise HTTPException(status_code=400, detail="Database masih kosong, belum ada data untuk di-backup.")
         stamp = datetime.now().strftime("%Y%m%d")
         return Response(
             content=resolved_path.read_bytes(),
@@ -526,6 +535,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
+        if not leads:
+            raise HTTPException(status_code=400, detail="Tidak ada data bisnis yang cocok untuk diekspor.")
         content = export_leads_xlsx(leads)
         filename = build_leads_export_filename(
             "xlsx",
@@ -579,6 +590,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
+        if not leads:
+            raise HTTPException(status_code=400, detail="Tidak ada data bisnis yang cocok untuk diekspor.")
         content = export_leads_csv(leads)
         filename = build_leads_export_filename(
             "csv",
@@ -632,6 +645,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
+        if not leads:
+            raise HTTPException(status_code=400, detail="Tidak ada data bisnis yang cocok untuk diekspor.")
         content = export_leads_json(leads)
         filename = build_leads_export_filename(
             "json",
@@ -715,6 +730,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/people/export/xlsx")
     async def export_people_to_xlsx(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        if not items:
+            raise HTTPException(status_code=400, detail="Tidak ada profil tersimpan yang cocok untuk diekspor.")
         filename = build_people_export_filename("xlsx", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_xlsx(items),
@@ -725,6 +742,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/people/export/csv")
     async def export_people_to_csv(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        if not items:
+            raise HTTPException(status_code=400, detail="Tidak ada profil tersimpan yang cocok untuk diekspor.")
         filename = build_people_export_filename("csv", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_csv(items),
@@ -735,6 +754,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/people/export/json")
     async def export_people_to_json(search: str | None = None, starred_only: bool = False):
         items = repo.list_people(search=search, starred_only=starred_only, limit=5000)
+        if not items:
+            raise HTTPException(status_code=400, detail="Tidak ada profil tersimpan yang cocok untuk diekspor.")
         filename = build_people_export_filename("json", people=items, search=search, starred_only=starred_only)
         return Response(
             content=export_people_json(items),

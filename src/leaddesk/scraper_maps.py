@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 from leaddesk.validator import normalize_id_phone, normalize_website_url
 
@@ -61,6 +61,35 @@ class ScraperConfig:
     rotate_user_agent: bool = True
     batch_size: int = 5
     page_timeout_ms: int = 25000
+
+
+def clean_maps_search_query(keyword: str, city: str = "") -> str:
+    """Sanitize Maps query (stripping slash characters that break /maps/search/ paths and avoiding duplicate city)."""
+    kw = re.sub(r"[/\\|]+", " ", (keyword or "")).strip()
+    kw = re.sub(r"\s+", " ", kw)
+    ct = re.sub(r"[/\\|]+", " ", (city or "")).strip()
+    ct = re.sub(r"\s+", " ", ct)
+    if not kw:
+        return ct
+    if not ct:
+        return kw
+    if ct.lower() in kw.lower():
+        return kw
+    return f"{kw} {ct}"
+
+
+def unwrap_google_redirect_url(href: str) -> str:
+    """Unwrap Google /url?q=... redirects into the actual destination website URL."""
+    raw = (href or "").strip()
+    if not raw:
+        return ""
+    parsed = urlparse(raw)
+    if "google." in parsed.netloc.lower() and parsed.path.rstrip("/") == "/url":
+        qs = parse_qs(parsed.query)
+        target = (qs.get("q") or qs.get("url") or [""])[0]
+        if target:
+            return unquote(target).strip()
+    return raw
 
 
 def parse_playwright_proxy(proxy_url: str) -> dict[str, str] | None:
@@ -225,18 +254,44 @@ class GoogleMapsScraper:
                     page = await context.new_page()
                     page.set_default_timeout(self.config.page_timeout_ms)
 
-                    query = quote_plus(f"{keyword} {city}")
-                    search_url = f"https://www.google.com/maps/search/{query}?hl=id"
+                    search_text = clean_maps_search_query(keyword, city)
+                    search_url = f"https://www.google.com/maps/search/{quote_plus(search_text)}?hl=id"
                     await page.goto(search_url, wait_until="domcontentloaded")
                     await self._dismiss_consent(page)
 
-                    place_urls = await self._collect_place_urls(
+                    place_urls, direct_record = await self._collect_place_urls(
                         page=page,
                         limit=max_leads_per_city,
                         control=control,
                         on_log=on_log,
                         city=city,
                     )
+
+                    # Fallback: if 'keyword + city' returned nothing (e.g., exact company name in another district),
+                    # retry once with the keyword alone so specific companies like 'Indonesia Trans Network' are still found.
+                    if not place_urls and direct_record is None and city.strip() and keyword.strip():
+                        fallback_q = clean_maps_search_query(keyword, "")
+                        if fallback_q.lower() != search_text.lower():
+                            await on_log(f"Tidak ada hasil dengan kota '{city}', mencoba pencarian langsung '{fallback_q}'...")
+                            await page.goto(
+                                f"https://www.google.com/maps/search/{quote_plus(fallback_q)}?hl=id",
+                                wait_until="domcontentloaded",
+                            )
+                            await self._dismiss_consent(page)
+                            place_urls, direct_record = await self._collect_place_urls(
+                                page=page,
+                                limit=max_leads_per_city,
+                                control=control,
+                                on_log=on_log,
+                                city=city,
+                            )
+
+                    if direct_record is not None:
+                        await on_log(f"Menemukan 1 bisnis langsung di Google Maps: {direct_record['business_name']}")
+                        total_collected += 1
+                        await on_batch([direct_record])
+                        continue
+
                     await on_log(f"Menemukan {len(place_urls)} kandidat bisnis di {city}")
 
                     pending_batch: list[dict[str, Any]] = []
@@ -275,6 +330,72 @@ class GoogleMapsScraper:
 
         return total_collected
 
+    async def quick_search(
+        self,
+        query: str,
+        limit: int = 3,
+        timeout_sec: float = 14.0,
+    ) -> list[dict[str, Any]]:
+        """Lightweight single-query Google Maps lookup used by Eksplorasi to find real businesses & websites."""
+        from playwright.async_api import async_playwright
+
+        cleaned_q = clean_maps_search_query(query)
+        if not cleaned_q:
+            return []
+
+        async def _run() -> list[dict[str, Any]]:
+            results: list[dict[str, Any]] = []
+            async with async_playwright() as p:
+                browser = await launch_chromium_resilient(
+                    p,
+                    {
+                        "headless": True,
+                        "args": ["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+                    },
+                )
+                try:
+                    context = await browser.new_context(
+                        user_agent=pick_user_agent(True),
+                        locale="id-ID",
+                        viewport={"width": 1280, "height": 820},
+                    )
+                    page = await context.new_page()
+                    page.set_default_timeout(9000)
+                    await page.goto(
+                        f"https://www.google.com/maps/search/{quote_plus(cleaned_q)}?hl=id",
+                        wait_until="domcontentloaded",
+                    )
+                    await self._dismiss_consent(page)
+                    ctrl = JobControl()
+
+                    async def _noop_log(_msg: str) -> None:
+                        return None
+
+                    place_urls, direct_record = await self._collect_place_urls(
+                        page=page,
+                        limit=limit,
+                        control=ctrl,
+                        on_log=_noop_log,
+                        city="",
+                    )
+                    if direct_record is not None:
+                        return [direct_record]
+                    for place_url in place_urls[:limit]:
+                        try:
+                            rec = await self._extract_place_details(page, place_url, "")
+                            if rec:
+                                results.append(rec)
+                        except Exception:
+                            continue
+                finally:
+                    await browser.close()
+            return results
+
+        try:
+            return await asyncio.wait_for(_run(), timeout=timeout_sec)
+        except Exception:
+            return []
+
     async def _dismiss_consent(self, page) -> None:
         selectors = [
             'button:has-text("Terima semua")',
@@ -299,20 +420,32 @@ class GoogleMapsScraper:
         control: JobControl,
         on_log: Callable[[str], Awaitable[None]],
         city: str,
-    ) -> list[str]:
+    ) -> tuple[list[str], dict[str, Any] | None]:
         urls: list[str] = []
         seen: set[str] = set()
         stagnant_rounds = 0
 
         try:
-            await page.wait_for_selector('div[role="feed"], h1.DUwDvf', timeout=12000)
+            await page.wait_for_selector(
+                'div[role="feed"], h1.DUwDvf, a[href*="/maps/place/"]',
+                timeout=12000,
+            )
         except Exception:
-            await on_log(f"Daftar hasil tidak muncul di {city}, periksa koneksi atau proxy")
-            return urls
+            await on_log(f"Daftar hasil tidak muncul di {city or 'Maps'}, periksa koneksi atau proxy")
+            return urls, None
 
-        # Single direct place redirect when query matches one business.
-        if "/maps/place/" in page.url and await page.locator('div[role="feed"]').count() == 0:
-            return [page.url]
+        # Give SPA URL/feed a brief moment to settle after initial render
+        await asyncio.sleep(0.8)
+
+        # Single direct place page when query matches one exact business (even before URL updates to /maps/place/).
+        has_feed = await page.locator('div[role="feed"]').count() > 0
+        has_place_heading = await page.locator("h1.DUwDvf").count() > 0
+        if not has_feed and (has_place_heading or "/maps/place/" in page.url):
+            record = await self._extract_current_page_details(page, city)
+            if record:
+                return [], record
+            if "/maps/place/" in page.url:
+                return [page.url], None
 
         max_scroll_rounds = max(12, limit)
         for _ in range(max_scroll_rounds):
@@ -331,7 +464,7 @@ class GoogleMapsScraper:
                     seen.add(canonical)
                     urls.append(href)
                     if len(urls) >= limit:
-                        return urls
+                        return urls, None
 
             if len(urls) == prev_len:
                 stagnant_rounds += 1
@@ -354,7 +487,7 @@ class GoogleMapsScraper:
             if not await _human_sleep(0.8, 1.8, control):
                 break
 
-        return urls[:limit]
+        return urls[:limit], None
 
     async def _extract_place_details(
         self,
@@ -363,23 +496,43 @@ class GoogleMapsScraper:
         city: str,
     ) -> dict[str, Any] | None:
         await page.goto(place_url, wait_until="domcontentloaded")
-        await page.wait_for_selector("h1", timeout=12000)
+        return await self._extract_current_page_details(page, city)
+
+    async def _extract_current_page_details(
+        self,
+        page,
+        city: str,
+    ) -> dict[str, Any] | None:
+        await page.wait_for_selector("h1.DUwDvf, h1", timeout=12000)
+
+        # Wait briefly for Maps async detail panel (address / phone / website authority link) to finish hydrating
+        try:
+            await page.wait_for_selector(
+                'a[data-item-id="authority"], button[data-item-id="address"], button[data-item-id^="phone:tel:"]',
+                timeout=3500,
+            )
+        except Exception:
+            await asyncio.sleep(0.6)
 
         name = ""
         for selector in ("h1.DUwDvf", "h1"):
             loc = page.locator(selector).first
             if await loc.count() > 0:
                 text = (await loc.inner_text()).strip()
-                if text:
+                if text and text.lower() not in ("hasil", "results", "google maps"):
                     name = text
                     break
         if not name:
             return None
 
         category = ""
-        cat_loc = page.locator("button.DkEaL").first
-        if await cat_loc.count() > 0:
-            category = (await cat_loc.inner_text()).strip()
+        for cat_sel in ("button.DkEaL", 'button[jsaction*="category"]'):
+            cat_loc = page.locator(cat_sel).first
+            if await cat_loc.count() > 0:
+                cat_text = (await cat_loc.inner_text()).strip()
+                if cat_text:
+                    category = cat_text
+                    break
 
         rating_text = ""
         rating_loc = page.locator("div.F7nice").first
@@ -391,11 +544,21 @@ class GoogleMapsScraper:
         phone_raw = await self._extract_button_value(page, 'button[data-item-id^="phone:tel:"]')
 
         website_url = ""
-        web_loc = page.locator('a[data-item-id="authority"]').first
-        if await web_loc.count() > 0:
-            href = await web_loc.get_attribute("href")
-            if href:
-                website_url = normalize_website_url(href)
+        for web_sel in (
+            'a[data-item-id="authority"]',
+            'a[aria-label*="Situs Web" i]',
+            'a[aria-label*="Website" i]',
+            'a[data-tooltip*="Situs" i]',
+            'a[data-tooltip*="website" i]',
+        ):
+            web_loc = page.locator(web_sel).first
+            if await web_loc.count() > 0:
+                href = await web_loc.get_attribute("href")
+                if href:
+                    unwrapped = unwrap_google_redirect_url(href)
+                    website_url = normalize_website_url(unwrapped)
+                    if website_url:
+                        break
 
         phone_info = normalize_id_phone(phone_raw)
         return {

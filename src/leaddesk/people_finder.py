@@ -745,20 +745,110 @@ def parse_bing_html_results(html: str, limit: int = 8) -> list[dict[str, str]]:
     return results
 
 
+def parse_bing_rss_results(xml_text: str, limit: int = 8) -> list[dict[str, str]]:
+    """Parse Bing Search RSS (?format=rss) into clean title, URL, and snippet items."""
+    if not xml_text or "<item>" not in xml_text:
+        return []
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for node in root.findall(".//item"):
+        title = (node.findtext("title") or "").strip()
+        raw_link = (node.findtext("link") or "").strip()
+        desc = (node.findtext("description") or "").strip()
+        link = _decode_bing_redirect(raw_link)
+        if not link.startswith(("http://", "https://")) or link in seen_urls:
+            continue
+        seen_urls.add(link)
+        results.append(
+            {
+                "title": title[:160],
+                "url": link,
+                "snippet": desc[:300],
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
+def _decode_yahoo_redirect(href: str) -> str:
+    """Decode Yahoo /RU=https%3A%2F%2F.../RK= redirect URLs into clean destination URLs."""
+    if "/RU=" not in href:
+        return href
+    match = re.search(r"/RU=([^/]+)", href)
+    if match:
+        decoded = unquote(match.group(1)).strip()
+        if decoded.startswith(("http://", "https://")):
+            return decoded
+    return href
+
+
+def parse_yahoo_html_results(html: str, limit: int = 8) -> list[dict[str, str]]:
+    """Parse Yahoo web search HTML results (decoding /RU= redirect wrappers)."""
+    if not html:
+        return []
+    soup = BeautifulSoup(html, "html.parser")
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for block in soup.select("div.algo, div.dd.algo, li div.compTitle"):
+        link = block.select_one("h3 a[href], a.ac-algo[href], a[href]")
+        if not link:
+            continue
+        href = _decode_yahoo_redirect(str(link.get("href") or "").strip())
+        if not href.startswith(("http://", "https://")):
+            continue
+        host = urlparse(href).netloc.lower()
+        if any(skip in host for skip in ("yahoo.com", "bing.com/aclick", "doubleclick.net")):
+            continue
+        if href in seen_urls:
+            continue
+        seen_urls.add(href)
+        snippet_node = block.select_one(".compText p, .compText, p")
+        results.append(
+            {
+                "title": link.get_text(" ", strip=True)[:160],
+                "url": href,
+                "snippet": snippet_node.get_text(" ", strip=True)[:300] if snippet_node else "",
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
 async def search_web_multi(
     client: httpx.AsyncClient,
     query: str,
     limit: int = 8,
     headers: dict[str, str] | None = None,
 ) -> list[dict[str, str]]:
-    """Query DuckDuckGo HTML, falling back automatically to DuckDuckGo Lite and Bing Web."""
+    """Query resilient multi-engine web backends (Bing RSS, DuckDuckGo HTML, Yahoo Web, Bing HTML, DDG Lite)."""
     base_headers = headers or {
         "User-Agent": pick_user_agent(True),
-        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
     }
 
-    # 1. DuckDuckGo HTML
+    # 1. Bing RSS (fast XML feed, rarely blocked by cookie/JS walls)
+    try:
+        resp = await client.get(
+            "https://www.bing.com/search",
+            params={"q": query, "format": "rss", "count": str(limit), "setlang": "id"},
+            headers={**base_headers, "Accept": "application/rss+xml, application/xml, text/xml, */*"},
+            timeout=6.0,
+        )
+        if resp.status_code == 200:
+            items = parse_bing_rss_results(resp.text, limit=limit)
+            if items:
+                return items
+    except Exception:
+        pass
+
+    # 2. DuckDuckGo HTML
     try:
         resp = await client.post(
             "https://html.duckduckgo.com/html/",
@@ -773,7 +863,22 @@ async def search_web_multi(
     except Exception:
         pass
 
-    # 2. Bing Web fallback (great for indexed IG/LinkedIn/TikTok/FB profiles)
+    # 3. Yahoo Web Search fallback (Bing-indexed global + Indonesian web & social profiles)
+    try:
+        resp = await client.get(
+            "https://search.yahoo.com/search",
+            params={"p": query, "n": str(limit)},
+            headers={**base_headers, "Referer": "https://search.yahoo.com/"},
+            timeout=6.5,
+        )
+        if resp.status_code == 200:
+            items = parse_yahoo_html_results(resp.text, limit=limit)
+            if items:
+                return items
+    except Exception:
+        pass
+
+    # 4. Bing Web HTML fallback
     try:
         resp = await client.get(
             "https://www.bing.com/search",
@@ -788,7 +893,7 @@ async def search_web_multi(
     except Exception:
         pass
 
-    # 3. DuckDuckGo Lite fallback
+    # 5. DuckDuckGo Lite fallback
     try:
         resp = await client.post(
             "https://lite.duckduckgo.com/lite/",

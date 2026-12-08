@@ -122,6 +122,40 @@ def test_detect_tech_stack_mail_provider_and_parsers():
     assert parsed[1]["title"] == "FastAPI GitHub"
 
 
+def test_maps_query_sanitization_google_unwrap_and_bing_rss_yahoo_parsers():
+    from leaddesk.people_finder import parse_bing_rss_results, parse_yahoo_html_results
+    from leaddesk.scraper_maps import clean_maps_search_query, unwrap_google_redirect_url
+
+    assert clean_maps_search_query("Indonesia Trans Network / ITN", "Indonesia") == "Indonesia Trans Network ITN"
+    assert clean_maps_search_query("Indonesia Trans Network / ITN", "Samarinda") == "Indonesia Trans Network ITN Samarinda"
+    assert (
+        unwrap_google_redirect_url("https://www.google.com/url?q=https%3A%2F%2Findonesiatransnetwork.co.id%2F&sa=U")
+        == "https://indonesiatransnetwork.co.id/"
+    )
+
+    rss_xml = """<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>PT Indonesia Trans Network (ITN) - Official Website</title>
+        <link>https://indonesiatransnetwork.co.id/</link>
+        <description>Layanan jaringan dan infrastruktur telekomunikasi Indonesia Trans Network.</description>
+      </item>
+    </channel></rss>"""
+    rss_items = parse_bing_rss_results(rss_xml)
+    assert len(rss_items) == 1
+    assert rss_items[0]["url"] == "https://indonesiatransnetwork.co.id/"
+
+    yahoo_html = """
+    <div class="algo">
+      <h3><a href="https://r.search.yahoo.com/_ylt=abc/RV=2/RE=1/RO=10/RU=https%3A%2F%2Findonesiatransnetwork.co.id%2F/RK=2/RS=xyz">Indonesia Trans Network</a></h3>
+      <div class="compText"><p>Profil perusahaan ITN.</p></div>
+    </div>
+    """
+    yahoo_items = parse_yahoo_html_results(yahoo_html)
+    assert len(yahoo_items) == 1
+    assert yahoo_items[0]["url"] == "https://indonesiatransnetwork.co.id/"
+
+
 def test_deep_search_api_offline_safe_persistence_stream_and_exports(tmp_path):
     app = create_app(db_path=tmp_path / "deep_api.db")
     with TestClient(app) as client:
