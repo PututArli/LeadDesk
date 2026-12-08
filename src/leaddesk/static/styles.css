@@ -57,6 +57,8 @@
 html {
   font-size: 16px;
   scroll-behavior: smooth;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -231,10 +233,6 @@ kbd {
   color: var(--text-primary);
 }
 
-.nav-tab.is-active {
-  font-weight: 700;
-}
-
 .masthead-tools {
   display: flex;
   align-items: center;
@@ -279,30 +277,6 @@ kbd {
   color: var(--text-muted);
 }
 
-.conn-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.38rem 0.62rem;
-  border-radius: 6px;
-  background: var(--bg-well);
-  border: 1px solid var(--border-hairline);
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
-.conn-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
-  flex-shrink: 0;
-}
-
-.conn-dot.is-offline {
-  background: var(--danger);
-}
-
 /* Main Single-Flow Shell */
 .main-shell {
   max-width: 1220px;
@@ -312,40 +286,44 @@ kbd {
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  margin-bottom: 1.2rem;
+  min-height: 64px;
+  margin-bottom: 1.15rem;
+}
+
+.page-head > div {
+  min-width: 0;
+  flex: 1 1 320px;
 }
 
 .hero-heading {
   margin: 0;
-  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  font-size: clamp(1.4rem, 2.2vw, 1.75rem);
   font-weight: 800;
   letter-spacing: -0.025em;
-  line-height: 1.18;
+  line-height: 1.2;
 }
 
 .hero-lead {
-  margin: 0.25rem 0 0;
-  font-size: clamp(0.88rem, 1.1vw, 0.96rem);
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
   color: var(--text-secondary);
-  max-width: 68ch;
+  max-width: 72ch;
 }
 
 .view-panel.is-visible {
-  animation: viewEnter 220ms var(--ease-out) both;
+  animation: viewEnter 120ms ease both;
 }
 
 @keyframes viewEnter {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -468,6 +446,14 @@ kbd {
   gap: 0.65rem;
   flex-wrap: wrap;
   margin-bottom: 0.75rem;
+  min-width: 0;
+}
+
+.progress-head strong {
+  min-width: 0;
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .step-stream {
@@ -495,6 +481,8 @@ kbd {
 .dossier-title {
   font-size: 1.3rem;
   margin-bottom: 0.35rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .dossier-actions {
@@ -620,7 +608,9 @@ kbd {
   border: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .raw-head {
@@ -645,7 +635,7 @@ kbd {
 
 .inv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 0.8rem;
 }
 
@@ -657,6 +647,14 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.inv-card strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .inv-card-top {
@@ -664,10 +662,13 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .inv-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.45rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--border-hairline);
@@ -974,6 +975,7 @@ textarea::placeholder {
 
 /* Live Job Monitor */
 .live-strip {
+  position: relative;
   margin-bottom: 1.15rem;
   background: var(--bg-surface);
   border: 1px solid var(--accent);
@@ -981,8 +983,9 @@ textarea::placeholder {
   padding: 1rem 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  animation: viewEnter 200ms var(--ease-out) both;
+  gap: 0.55rem;
+  overflow: hidden;
+  isolation: isolate;
 }
 
 .live-strip-top {
@@ -991,6 +994,8 @@ textarea::placeholder {
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .live-meta,
@@ -999,6 +1004,13 @@ textarea::placeholder {
   align-items: center;
   gap: 0.55rem;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.live-meta strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .live-count {
@@ -1010,14 +1022,22 @@ textarea::placeholder {
   margin: 0;
   font-size: 0.86rem;
   color: var(--text-secondary);
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .live-log-box {
-  margin-top: 0.35rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border-hairline);
-  max-height: 190px;
+  position: relative;
+  margin-top: 0.25rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  max-height: 210px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .log-list {
@@ -1026,33 +1046,39 @@ textarea::placeholder {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.28rem;
   font-size: 0.8rem;
   color: var(--text-secondary);
+}
+
+.log-list li {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 /* Segment Filter Bar */
 .segment-bar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.42rem;
   flex-wrap: wrap;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .seg-btn {
-  min-height: 42px;
-  padding: 0.42rem 0.85rem;
+  min-height: 38px;
+  padding: 0.35rem 0.7rem;
   background: var(--bg-canvas);
   color: var(--text-secondary);
   border-color: var(--border-control);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .seg-btn strong {
-  font-size: 0.82rem;
-  padding: 0.08rem 0.42rem;
+  font-size: 0.78rem;
+  padding: 0.06rem 0.38rem;
   border-radius: 4px;
   background: var(--bg-well);
   color: var(--text-primary);
@@ -1103,15 +1129,39 @@ textarea::placeholder {
 
 .extra-filters {
   margin-top: 0.85rem;
-  padding: 0.9rem;
+  padding: 0.95rem;
   border-radius: 8px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) 150px 150px auto;
+  grid-template-columns: repeat(4, minmax(145px, 1fr));
   gap: 0.75rem;
   align-items: end;
   animation: viewEnter 180ms var(--ease-out) both;
+}
+
+.extra-filters-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.extra-toggles {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  flex-wrap: wrap;
+}
+
+.match-reason-line {
+  color: var(--accent-text);
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .field-end {
@@ -1238,6 +1288,9 @@ textarea::placeholder {
   font-size: 0.82rem;
   color: var(--text-secondary);
   margin-top: 0.2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .row-note-chip {
@@ -1250,12 +1303,15 @@ textarea::placeholder {
   color: var(--text-primary);
   width: fit-content;
   max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .contact-stack {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-width: 0;
 }
 
 .contact-inline {
@@ -1263,6 +1319,8 @@ textarea::placeholder {
   align-items: center;
   gap: 0.45rem;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .text-link {
@@ -1270,7 +1328,10 @@ textarea::placeholder {
   text-decoration: underline;
   text-underline-offset: 2px;
   font-size: 0.86rem;
+  min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .text-link:hover {
@@ -1288,6 +1349,11 @@ textarea::placeholder {
   background: var(--bg-well);
   color: var(--text-secondary);
   width: fit-content;
+  max-width: 100%;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-tag.is-ok {
@@ -1350,6 +1416,11 @@ textarea::placeholder {
   border-bottom: 1px solid var(--border-hairline);
 }
 
+.dossier-head > div {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
 .dossier-meta-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1395,18 +1466,20 @@ h3 {
 
 .platform-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 0.7rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 0.75rem;
 }
 
 .platform-item {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.85rem;
+  gap: 0.38rem;
+  padding: 0.9rem;
   border-radius: 8px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-canvas);
+  min-width: 0;
+  overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -1416,19 +1489,31 @@ h3 {
 
 .platform-item-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.4rem 0.6rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.platform-item-top strong {
+  min-width: 0;
+  flex: 1 1 130px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .copy-chip-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .copy-chip {
   min-height: 40px;
+  max-width: 100%;
   padding: 0.35rem 0.75rem;
   border-radius: 6px;
   border: 1px solid var(--border-control);
@@ -1440,6 +1525,10 @@ h3 {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -1451,7 +1540,7 @@ h3 {
 
 .team-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 0.7rem;
 }
 
@@ -1464,12 +1553,14 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .people-saved-grid {
   margin-top: 1rem;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 0.9rem;
 }
 
@@ -1478,6 +1569,13 @@ h3 {
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.6rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.person-card-head > div {
+  min-width: 0;
+  flex: 1 1 160px;
 }
 
 .person-card-actions {
@@ -1500,7 +1598,7 @@ h3 {
 
 .jobs-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 1rem;
 }
 
@@ -1512,6 +1610,8 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .job-card-head {
@@ -1519,11 +1619,20 @@ h3 {
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.job-card-head > div {
+  min-width: 0;
+  flex: 1 1 180px;
 }
 
 .job-card-meta {
   font-size: 0.84rem;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .job-card-actions {
@@ -1552,6 +1661,8 @@ h3 {
   margin: 0;
   font-size: 0.89rem;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .triple-row {
@@ -1618,29 +1729,6 @@ h3 {
 
 .confirm-box p {
   margin: 0 0 0.75rem;
-}
-
-.tips-box {
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.tips-box summary {
-  font-weight: 700;
-  font-size: 0.9rem;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-}
-
-.tips-list {
-  margin: 0.45rem 0 0;
-  padding-left: 1.25rem;
-  color: var(--text-secondary);
-  font-size: 0.86rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
 }
 
 .detail-dl {
@@ -1758,6 +1846,13 @@ h3 {
   justify-content: space-between;
   gap: 0.75rem;
   text-align: left;
+  min-width: 0;
+}
+
+.cmd-item > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .cmd-item:hover,
@@ -1769,6 +1864,7 @@ h3 {
 .cmd-item-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .inspector-sheet {
@@ -1812,6 +1908,16 @@ h3 {
   gap: 0.75rem;
   padding: 1.1rem 1.25rem;
   border-bottom: 1px solid var(--border-hairline);
+}
+
+.sheet-head > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sheet-head h2 {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .modal-sheet .sheet-head {
@@ -1910,7 +2016,6 @@ h3 {
 
 /* Tablet and small laptop reflow (761px to 1020px). */
 @media (max-width: 1020px) {
-  .conn-text,
   .kbd-hint {
     display: none;
   }

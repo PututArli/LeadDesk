@@ -152,13 +152,22 @@ class Investigation(SQLModel, table=True):
 class LeadFilter:
     job_id: int | None = None
     city: str | None = None
+    category: str | None = None
     search: str | None = None
     has_whatsapp: bool = False
     has_email: bool = False
+    has_website: bool = False
     no_website: bool = False
+    has_social: bool = False
+    social_platform: str | None = None
+    mx_valid_only: bool = False
+    has_notes: bool = False
+    enrichment_status: str | None = None
     starred_only: bool = False
     min_rating: float | None = None
+    max_rating: float | None = None
     min_reviews: int | None = None
+    max_reviews: int | None = None
     sort_by: str = "newest"
     limit: int = 200
     offset: int = 0
@@ -186,6 +195,22 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
     return path
 
 
+def _infer_social_from_website(website_url: str) -> dict[str, str]:
+    """Detect when a Google Maps website link actually points to a social media profile."""
+    if not website_url:
+        return {}
+    lower = website_url.lower()
+    if "instagram.com/" in lower and not any(x in lower for x in ("/p/", "/reel/", "/explore/", "/accounts/")):
+        return {"instagram_url": website_url}
+    if ("facebook.com/" in lower or "fb.com/" in lower) and not any(x in lower for x in ("/sharer", "/share", "/login")):
+        return {"facebook_url": website_url}
+    if "tiktok.com/@" in lower:
+        return {"tiktok_url": website_url}
+    if "linkedin.com/" in lower and ("/company/" in lower or "/in/" in lower):
+        return {"linkedin_url": website_url}
+    return {}
+
+
 def _migrate_lead_columns(engine) -> None:
     """Add new personal-use columns safely when opening an older SQLite database."""
     with engine.connect() as conn:
@@ -194,6 +219,25 @@ def _migrate_lead_columns(engine) -> None:
             conn.execute(text("ALTER TABLE lead ADD COLUMN is_starred BOOLEAN DEFAULT 0"))
         if "notes" not in cols:
             conn.execute(text("ALTER TABLE lead ADD COLUMN notes TEXT DEFAULT ''"))
+        # Backfill social URLs if Google Maps saved an Instagram/Facebook/TikTok/LinkedIn URL in website_url.
+        rows = conn.execute(
+            text(
+                "SELECT id, website_url, instagram_url, facebook_url, tiktok_url, linkedin_url "
+                "FROM lead WHERE website_url != ''"
+            )
+        ).fetchall()
+        for row in rows:
+            lead_id, web_url, ig, fb, tt, li = row
+            inferred = _infer_social_from_website(str(web_url or ""))
+            if not inferred:
+                continue
+            current_map = {"instagram_url": ig, "facebook_url": fb, "tiktok_url": tt, "linkedin_url": li}
+            for col_name, val in inferred.items():
+                if not current_map.get(col_name):
+                    conn.execute(
+                        text(f"UPDATE lead SET {col_name} = :val WHERE id = :lid"),
+                        {"val": val, "lid": lead_id},
+                    )
         conn.commit()
 
 
@@ -378,6 +422,11 @@ class LeadRepository:
         whatsapp_url = str(data.get("whatsapp_url") or "").strip() or phone_info.whatsapp_url
         website_url = normalize_website_url(data.get("website_url"))
         has_website = bool(website_url)
+        inferred_socials = _infer_social_from_website(website_url)
+        social_values = {
+            field: str(data.get(field, "")).strip() or inferred_socials.get(field, "")
+            for field in ("instagram_url", "facebook_url", "tiktok_url", "linkedin_url")
+        }
         dedupe_key = build_dedupe_key(business_name, address, city)
 
         raw_emails = data.get("emails") or []
@@ -424,8 +473,7 @@ class LeadRepository:
                     existing.primary_email = merged_emails[0]
                 if data.get("email_mx_valid") is not None:
                     existing.email_mx_valid = bool(data["email_mx_valid"])
-                for social_field in ("instagram_url", "facebook_url", "tiktok_url", "linkedin_url"):
-                    new_val = str(data.get(social_field, "")).strip()
+                for social_field, new_val in social_values.items():
                     if new_val and not getattr(existing, social_field):
                         setattr(existing, social_field, new_val)
                 if notes and not existing.notes:
@@ -458,10 +506,10 @@ class LeadRepository:
                 emails_json=json.dumps(emails),
                 primary_email=primary_email,
                 email_mx_valid=data.get("email_mx_valid"),
-                instagram_url=str(data.get("instagram_url", "")).strip(),
-                facebook_url=str(data.get("facebook_url", "")).strip(),
-                tiktok_url=str(data.get("tiktok_url", "")).strip(),
-                linkedin_url=str(data.get("linkedin_url", "")).strip(),
+                instagram_url=social_values["instagram_url"],
+                facebook_url=social_values["facebook_url"],
+                tiktok_url=social_values["tiktok_url"],
+                linkedin_url=social_values["linkedin_url"],
                 enrichment_status=enrichment_status,
                 is_starred=bool(data.get("is_starred", False)),
                 notes=notes,
@@ -727,18 +775,60 @@ class LeadRepository:
             stmt = stmt.where(Lead.job_id == flt.job_id)
         if flt.city:
             stmt = stmt.where(func.lower(Lead.city) == flt.city.strip().lower())
+        if flt.category:
+            stmt = stmt.where(func.lower(Lead.category) == flt.category.strip().lower())
         if flt.has_whatsapp:
             stmt = stmt.where(or_(Lead.whatsapp_url != "", Lead.phone_normalized != ""))
         if flt.has_email:
             stmt = stmt.where(Lead.primary_email != "")
+        if flt.has_website:
+            stmt = stmt.where(Lead.has_website == True, Lead.website_url != "")  # noqa: E712
         if flt.no_website:
-            stmt = stmt.where(Lead.has_website == False)  # noqa: E712
+            stmt = stmt.where(or_(Lead.has_website == False, Lead.website_url == "", Lead.website_url == None))  # noqa: E711, E712
+        if flt.has_social:
+            stmt = stmt.where(
+                or_(
+                    Lead.instagram_url != "",
+                    Lead.facebook_url != "",
+                    Lead.tiktok_url != "",
+                    Lead.linkedin_url != "",
+                )
+            )
+        if flt.social_platform:
+            plat = flt.social_platform.strip().lower()
+            if plat == "instagram":
+                stmt = stmt.where(Lead.instagram_url != "")
+            elif plat == "facebook":
+                stmt = stmt.where(Lead.facebook_url != "")
+            elif plat == "tiktok":
+                stmt = stmt.where(Lead.tiktok_url != "")
+            elif plat == "linkedin":
+                stmt = stmt.where(Lead.linkedin_url != "")
+        if flt.mx_valid_only:
+            stmt = stmt.where(Lead.email_mx_valid == True)  # noqa: E712
+        if flt.has_notes:
+            stmt = stmt.where(Lead.notes != "")
+        if flt.enrichment_status:
+            estatus = flt.enrichment_status.strip().lower()
+            if estatus in ("skipped", "no_website"):
+                stmt = stmt.where(
+                    or_(
+                        func.lower(Lead.enrichment_status).in_(["skipped", "no_website"]),
+                        Lead.has_website == False,  # noqa: E712
+                    )
+                )
+            else:
+                stmt = stmt.where(func.lower(Lead.enrichment_status) == estatus)
         if flt.starred_only:
             stmt = stmt.where(Lead.is_starred == True)  # noqa: E712
         if flt.min_rating is not None:
             stmt = stmt.where(Lead.rating != None, Lead.rating >= flt.min_rating)  # noqa: E711
+        if flt.max_rating is not None:
+            stmt = stmt.where(Lead.rating != None, Lead.rating <= flt.max_rating)  # noqa: E711
         if flt.min_reviews is not None:
             stmt = stmt.where(Lead.review_count >= flt.min_reviews)
+        if flt.max_reviews is not None:
+            stmt = stmt.where(Lead.review_count <= flt.max_reviews)
         if flt.search:
             pattern = f"%{flt.search.strip().lower()}%"
             stmt = stmt.where(
@@ -748,6 +838,7 @@ class LeadRepository:
                     func.lower(Lead.address).like(pattern),
                     func.lower(Lead.primary_email).like(pattern),
                     func.lower(Lead.phone_normalized).like(pattern),
+                    func.lower(Lead.website_url).like(pattern),
                     func.lower(Lead.notes).like(pattern),
                 )
             )
@@ -763,8 +854,12 @@ class LeadRepository:
                 order_cols = (Lead.is_starred.desc(), func.lower(Lead.business_name).asc())
             elif flt.sort_by == "rating":
                 order_cols = (Lead.is_starred.desc(), Lead.rating.desc(), Lead.review_count.desc())
+            elif flt.sort_by == "rating_asc":
+                order_cols = (Lead.is_starred.desc(), Lead.rating.asc(), Lead.review_count.asc())
             elif flt.sort_by == "reviews":
                 order_cols = (Lead.is_starred.desc(), Lead.review_count.desc(), Lead.rating.desc())
+            elif flt.sort_by == "oldest":
+                order_cols = (Lead.is_starred.desc(), Lead.created_at.asc())
             else:
                 order_cols = (Lead.is_starred.desc(), Lead.created_at.desc())
 
@@ -790,6 +885,13 @@ class LeadRepository:
             ).all()
             return [str(city) for city in rows if city]
 
+    def list_categories(self) -> list[str]:
+        with Session(self.engine) as session:
+            rows = session.exec(
+                select(Lead.category).where(Lead.category != "").distinct().order_by(Lead.category)
+            ).all()
+            return [str(cat) for cat in rows if cat]
+
     def get_stats(self) -> dict[str, int]:
         with Session(self.engine) as session:
             total_leads = int(session.exec(select(func.count()).select_from(Lead)).one())
@@ -807,11 +909,39 @@ class LeadRepository:
                     .where(Lead.primary_email != "")
                 ).one()
             )
+            with_website = int(
+                session.exec(
+                    select(func.count())
+                    .select_from(Lead)
+                    .where(Lead.has_website == True, Lead.website_url != "")  # noqa: E712
+                ).one()
+            )
             without_website = int(
                 session.exec(
                     select(func.count())
                     .select_from(Lead)
-                    .where(Lead.has_website == False)  # noqa: E712
+                    .where(or_(Lead.has_website == False, Lead.website_url == "", Lead.website_url == None))  # noqa: E711, E712
+                ).one()
+            )
+            with_social = int(
+                session.exec(
+                    select(func.count())
+                    .select_from(Lead)
+                    .where(
+                        or_(
+                            Lead.instagram_url != "",
+                            Lead.facebook_url != "",
+                            Lead.tiktok_url != "",
+                            Lead.linkedin_url != "",
+                        )
+                    )
+                ).one()
+            )
+            high_rated = int(
+                session.exec(
+                    select(func.count())
+                    .select_from(Lead)
+                    .where(Lead.rating != None, Lead.rating >= 4.5)  # noqa: E711
                 ).one()
             )
             starred = int(
@@ -834,7 +964,10 @@ class LeadRepository:
                 "total_leads": total_leads,
                 "with_whatsapp": with_whatsapp,
                 "with_email": with_email,
+                "with_website": with_website,
                 "without_website": without_website,
+                "with_social": with_social,
+                "high_rated": high_rated,
                 "starred": starred,
                 "total_people": total_people,
                 "total_jobs": total_jobs,

@@ -410,8 +410,16 @@ class WebsiteEnricher:
                 await on_result(lead, res)
                 completed += 1
                 if not control.is_stopped:
-                    summary = res.primary_email or res.whatsapp_url or res.status
+                    summary = (
+                        res.primary_email
+                        or res.whatsapp_url
+                        or res.instagram_url
+                        or res.facebook_url
+                        or res.tiktok_url
+                        or res.linkedin_url
+                        or res.status
+                    )
                     await on_log(f"[Enrich {completed}/{len(leads)}] {lead.business_name}: {summary}")
 
-        await asyncio.gather(*(worker(i, lead) for i, lead in enumerate(leads)))
+        await asyncio.gather(*(worker(i, lead) for i, lead in enumerate(leads)), return_exceptions=True)
         return completed

@@ -30,17 +30,24 @@ def build_leads_export_filename(
     leads: list[Lead],
     job: ScrapeJob | None = None,
     city: str | None = None,
+    category: str | None = None,
     search: str | None = None,
     starred_only: bool = False,
     has_whatsapp: bool = False,
     has_email: bool = False,
+    has_website: bool = False,
     no_website: bool = False,
+    has_social: bool = False,
+    social_platform: str | None = None,
+    mx_valid_only: bool = False,
 ) -> str:
     """Build a descriptive export filename based on scraped keyword, city, and active filters."""
     parts: list[str] = []
 
     if job and job.keyword:
         parts.append(slugify_filename(job.keyword, max_len=32))
+    elif category:
+        parts.append(slugify_filename(category, max_len=32))
     elif search:
         parts.append(slugify_filename(search, max_len=32))
     elif leads:
@@ -65,8 +72,16 @@ def build_leads_export_filename(
         parts.append("punya-wa")
     if has_email:
         parts.append("punya-email")
+    if mx_valid_only:
+        parts.append("mx-valid")
+    if has_website:
+        parts.append("punya-web")
     if no_website:
         parts.append("tanpa-web")
+    if social_platform:
+        parts.append(slugify_filename(social_platform, max_len=16))
+    elif has_social:
+        parts.append("punya-medsos")
 
     parts = [p for p in dict.fromkeys(parts) if p]
     base = "-".join(parts) if parts else "data-bisnis"

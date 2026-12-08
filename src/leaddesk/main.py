@@ -188,6 +188,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return {
             "stats": repo.get_stats(),
             "cities": repo.list_cities(),
+            "categories": repo.list_categories(),
         }
 
     @app.get("/api/settings")
@@ -345,17 +346,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         limit: int,
         offset: int,
         sort_by: str = "newest",
+        category: str | None = None,
+        has_website: bool = False,
+        has_social: bool = False,
+        social_platform: str | None = None,
+        mx_valid_only: bool = False,
+        has_notes: bool = False,
+        enrichment_status: str | None = None,
+        max_rating: float | None = None,
+        max_reviews: int | None = None,
     ) -> LeadFilter:
         return LeadFilter(
             job_id=job_id,
             city=city or None,
+            category=category or None,
             search=search or None,
             has_whatsapp=has_whatsapp,
             has_email=has_email,
+            has_website=has_website,
             no_website=no_website,
+            has_social=has_social,
+            social_platform=social_platform or None,
+            mx_valid_only=mx_valid_only,
+            has_notes=has_notes,
+            enrichment_status=enrichment_status or None,
             starred_only=starred_only,
             min_rating=min_rating,
+            max_rating=max_rating,
             min_reviews=min_reviews,
+            max_reviews=max_reviews,
             sort_by=sort_by,
             limit=limit,
             offset=offset,
@@ -365,20 +384,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def list_leads(
         job_id: int | None = None,
         city: str | None = None,
+        category: str | None = None,
         search: str | None = None,
         has_whatsapp: bool = False,
         has_email: bool = False,
+        has_website: bool = False,
         no_website: bool = False,
+        has_social: bool = False,
+        social_platform: str | None = None,
+        mx_valid_only: bool = False,
+        has_notes: bool = False,
+        enrichment_status: str | None = None,
         starred_only: bool = False,
         min_rating: float | None = None,
+        max_rating: float | None = None,
         min_reviews: int | None = None,
+        max_reviews: int | None = None,
         sort_by: str = Query(default="newest"),
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
         flt = _build_filter(
             job_id, city, search, has_whatsapp, has_email, no_website, starred_only,
-            min_rating, min_reviews, limit, offset, sort_by=sort_by,
+            min_rating, min_reviews, limit, offset,
+            sort_by=sort_by,
+            category=category,
+            has_website=has_website,
+            has_social=has_social,
+            social_platform=social_platform,
+            mx_valid_only=mx_valid_only,
+            has_notes=has_notes,
+            enrichment_status=enrichment_status,
+            max_rating=max_rating,
+            max_reviews=max_reviews,
         )
         leads, total = repo.query_leads(flt)
         return {
@@ -462,17 +500,30 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def export_xlsx(
         job_id: int | None = None,
         city: str | None = None,
+        category: str | None = None,
         search: str | None = None,
         has_whatsapp: bool = False,
         has_email: bool = False,
+        has_website: bool = False,
         no_website: bool = False,
+        has_social: bool = False,
+        social_platform: str | None = None,
+        mx_valid_only: bool = False,
+        has_notes: bool = False,
+        enrichment_status: str | None = None,
         starred_only: bool = False,
         min_rating: float | None = None,
+        max_rating: float | None = None,
         min_reviews: int | None = None,
+        max_reviews: int | None = None,
     ):
         flt = _build_filter(
             job_id, city, search, has_whatsapp, has_email, no_website, starred_only,
             min_rating, min_reviews, limit=5000, offset=0,
+            category=category, has_website=has_website, has_social=has_social,
+            social_platform=social_platform, mx_valid_only=mx_valid_only,
+            has_notes=has_notes, enrichment_status=enrichment_status,
+            max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_xlsx(leads)
@@ -481,11 +532,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             leads=leads,
             job=_resolve_export_job(job_id, leads),
             city=city,
+            category=category,
             search=search,
             starred_only=starred_only,
             has_whatsapp=has_whatsapp,
             has_email=has_email,
+            has_website=has_website,
             no_website=no_website,
+            has_social=has_social,
+            social_platform=social_platform,
+            mx_valid_only=mx_valid_only,
         )
         return Response(
             content=content,
@@ -497,17 +553,30 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def export_csv(
         job_id: int | None = None,
         city: str | None = None,
+        category: str | None = None,
         search: str | None = None,
         has_whatsapp: bool = False,
         has_email: bool = False,
+        has_website: bool = False,
         no_website: bool = False,
+        has_social: bool = False,
+        social_platform: str | None = None,
+        mx_valid_only: bool = False,
+        has_notes: bool = False,
+        enrichment_status: str | None = None,
         starred_only: bool = False,
         min_rating: float | None = None,
+        max_rating: float | None = None,
         min_reviews: int | None = None,
+        max_reviews: int | None = None,
     ):
         flt = _build_filter(
             job_id, city, search, has_whatsapp, has_email, no_website, starred_only,
             min_rating, min_reviews, limit=5000, offset=0,
+            category=category, has_website=has_website, has_social=has_social,
+            social_platform=social_platform, mx_valid_only=mx_valid_only,
+            has_notes=has_notes, enrichment_status=enrichment_status,
+            max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_csv(leads)
@@ -516,11 +585,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             leads=leads,
             job=_resolve_export_job(job_id, leads),
             city=city,
+            category=category,
             search=search,
             starred_only=starred_only,
             has_whatsapp=has_whatsapp,
             has_email=has_email,
+            has_website=has_website,
             no_website=no_website,
+            has_social=has_social,
+            social_platform=social_platform,
+            mx_valid_only=mx_valid_only,
         )
         return Response(
             content=content,
@@ -532,17 +606,30 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def export_json(
         job_id: int | None = None,
         city: str | None = None,
+        category: str | None = None,
         search: str | None = None,
         has_whatsapp: bool = False,
         has_email: bool = False,
+        has_website: bool = False,
         no_website: bool = False,
+        has_social: bool = False,
+        social_platform: str | None = None,
+        mx_valid_only: bool = False,
+        has_notes: bool = False,
+        enrichment_status: str | None = None,
         starred_only: bool = False,
         min_rating: float | None = None,
+        max_rating: float | None = None,
         min_reviews: int | None = None,
+        max_reviews: int | None = None,
     ):
         flt = _build_filter(
             job_id, city, search, has_whatsapp, has_email, no_website, starred_only,
             min_rating, min_reviews, limit=5000, offset=0,
+            category=category, has_website=has_website, has_social=has_social,
+            social_platform=social_platform, mx_valid_only=mx_valid_only,
+            has_notes=has_notes, enrichment_status=enrichment_status,
+            max_rating=max_rating, max_reviews=max_reviews,
         )
         leads, _ = repo.query_leads(flt)
         content = export_leads_json(leads)
@@ -551,11 +638,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             leads=leads,
             job=_resolve_export_job(job_id, leads),
             city=city,
+            category=category,
             search=search,
             starred_only=starred_only,
             has_whatsapp=has_whatsapp,
             has_email=has_email,
+            has_website=has_website,
             no_website=no_website,
+            has_social=has_social,
+            social_platform=social_platform,
+            mx_valid_only=mx_valid_only,
         )
         return Response(
             content=content,

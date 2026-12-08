@@ -1,24 +1,24 @@
 (() => {
   const VIEW_META = {
     explore: {
-      title: "Eksplorasi Data Mendalam",
-      subtitle: "Pencarian global skala dunia: orang & sosmed lintas negara, file GIS (.shp/.geojson/.kml), dokumen (.pdf/.docx/.xlsx/.csv), repo/kode, domain, email, IP, telepon internasional, atau topik apa saja lengkap dengan tautan penuhnya.",
+      title: "Eksplorasi",
+      subtitle: "Cari orang, akun sosial, domain, email, file, repo, IP, atau nomor telepon.",
     },
     leads: {
-      title: "Scraper & Data Bisnis",
-      subtitle: "Kumpulkan data bisnis lokal, ambil kontak website, beri catatan riset, lalu ekspor ke Excel, CSV, atau JSON.",
+      title: "Data Bisnis",
+      subtitle: "Ambil data bisnis Google Maps, lengkapi kontak website, lalu saring atau ekspor.",
     },
     people: {
-      title: "Cari Profil & Kontak Publik",
-      subtitle: "Telusuri profil publik berdasarkan nama, username, email publik, atau domain perusahaan (GitHub, Gravatar, lintas platform, pola email, dan halaman tim).",
+      title: "Profil Publik",
+      subtitle: "Cari profil berdasarkan nama, username, email, atau domain lalu simpan ke koleksi.",
     },
     jobs: {
-      title: "Riwayat Pencarian & Scraping",
-      subtitle: "Pantau antrean job, jeda atau lanjutkan proses, dan jalankan ulang pengambilan kontak website.",
+      title: "Riwayat Scraping",
+      subtitle: "Pantau antrean job, hentikan atau lanjutkan proses, dan jalankan enrich ulang.",
     },
     settings: {
-      title: "Pengaturan & Backup Data",
-      subtitle: "Atur jeda scraping, proxy opsional, dan unduh salinan database SQLite lokal milikmu.",
+      title: "Setelan",
+      subtitle: "Atur jeda scraping, proxy, dan cadangan database SQLite lokal.",
     },
   };
 
@@ -39,6 +39,8 @@
     activeView: "explore",
     activeJobId: null,
     activeJobStatus: null,
+    staleBackendWarned: false,
+    staleBackendDetected: false,
     isSubmittingScrape: false,
     sseJobsTimer: null,
     sseLeadsTimer: null,
@@ -61,12 +63,22 @@
       starred_only: false,
       has_whatsapp: false,
       has_email: false,
+      has_website: false,
       no_website: false,
+      has_social: false,
+      high_rated: false,
+      mx_valid_only: false,
+      has_notes: false,
       city: "",
+      category: "",
+      social_platform: "",
+      enrichment_status: "",
       job_id: "",
       search: "",
       min_rating: "",
+      max_rating: "",
       min_reviews: "",
+      max_reviews: "",
       sort_by: "newest",
     },
     cmdItems: [],
@@ -186,10 +198,8 @@
     const slider = el("navSlider");
     const active = nav.querySelector(".nav-tab.is-active");
     if (!nav || !slider || !active || nav.offsetParent === null) return;
-    const navRect = nav.getBoundingClientRect();
-    const tabRect = active.getBoundingClientRect();
-    slider.style.width = `${tabRect.width}px`;
-    slider.style.transform = `translateX(${tabRect.left - navRect.left}px)`;
+    slider.style.width = `${active.offsetWidth}px`;
+    slider.style.transform = `translateX(${active.offsetLeft}px)`;
   }
 
   function switchView(viewName) {
@@ -221,6 +231,9 @@
 
     if (viewName === "explore") {
       loadInvestigations();
+    } else if (viewName === "leads") {
+      loadStats();
+      loadLeads();
     } else if (viewName === "jobs") {
       loadJobs();
     } else if (viewName === "people") {
@@ -250,12 +263,32 @@
     requestAnimationFrame(moveNavSlider);
   }
 
-  function updateStatsUi(stats, cities) {
+  function updateStatsUi(stats, cities, categories) {
     if (stats) {
-      el("statTotalLeads").textContent = String(stats.total_leads ?? 0);
+      const total = Number(stats.total_leads ?? 0);
+      const noWeb = Number(stats.without_website ?? 0);
+      const isStaleBackend =
+        typeof stats.with_website === "undefined" ||
+        typeof stats.with_social === "undefined" ||
+        typeof stats.high_rated === "undefined";
+
+      state.staleBackendDetected = isStaleBackend;
+      if (isStaleBackend && !state.staleBackendWarned) {
+        state.staleBackendWarned = true;
+        showToast(
+          "Server Python masih versi lama. Tutup jendela terminal run.bat lalu jalankan ulang run.bat agar semua filter sinkron penuh.",
+          "error"
+        );
+      }
+
+      const withWebCount = isStaleBackend ? Math.max(0, total - noWeb) : Number(stats.with_website ?? 0);
+      el("statTotalLeads").textContent = String(total);
       el("statWithWa").textContent = String(stats.with_whatsapp ?? 0);
       el("statWithEmail").textContent = String(stats.with_email ?? 0);
-      el("statNoWeb").textContent = String(stats.without_website ?? 0);
+      if (el("statWithWeb")) el("statWithWeb").textContent = String(withWebCount);
+      el("statNoWeb").textContent = String(noWeb);
+      if (el("statWithSocial")) el("statWithSocial").textContent = String(stats.with_social ?? 0);
+      if (el("statHighRated")) el("statHighRated").textContent = String(stats.high_rated ?? 0);
       el("statStarred").textContent = String(stats.starred ?? 0);
     }
 
@@ -271,12 +304,25 @@
       });
       if (cities.includes(prev)) select.value = prev;
     }
+
+    if (Array.isArray(categories) && el("fltCategory")) {
+      const catSel = el("fltCategory");
+      const prevCat = catSel.value;
+      catSel.innerHTML = '<option value="">Semua kategori</option>';
+      categories.forEach((cat) => {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        catSel.appendChild(opt);
+      });
+      if (categories.includes(prevCat)) catSel.value = prevCat;
+    }
   }
 
   async function loadStats() {
     try {
       const data = await api("/api/stats");
-      updateStatsUi(data.stats, data.cities);
+      updateStatsUi(data.stats, data.cities, data.categories);
     } catch (err) {
       showToast(`Gagal memuat statistik: ${err.message}`, "error");
     }
@@ -292,30 +338,133 @@
   }
 
   function buildFilterQuery() {
+    const f = state.filters;
     const params = new URLSearchParams();
-    if (state.filters.starred_only) params.set("starred_only", "true");
-    if (state.filters.has_whatsapp) params.set("has_whatsapp", "true");
-    if (state.filters.has_email) params.set("has_email", "true");
-    if (state.filters.no_website) params.set("no_website", "true");
-    if (state.filters.city) params.set("city", state.filters.city);
-    if (state.filters.job_id) params.set("job_id", state.filters.job_id);
-    if (state.filters.search) params.set("search", state.filters.search);
-    if (state.filters.min_rating !== "") params.set("min_rating", state.filters.min_rating);
-    if (state.filters.min_reviews !== "") params.set("min_reviews", state.filters.min_reviews);
-    if (state.filters.sort_by && state.filters.sort_by !== "newest") {
-      params.set("sort_by", state.filters.sort_by);
+    if (f.starred_only) params.set("starred_only", "true");
+    if (f.has_whatsapp) params.set("has_whatsapp", "true");
+    if (f.has_email) params.set("has_email", "true");
+    if (f.has_website) params.set("has_website", "true");
+    if (f.no_website) params.set("no_website", "true");
+    if (f.has_social) params.set("has_social", "true");
+    if (f.social_platform) params.set("social_platform", f.social_platform);
+    if (f.mx_valid_only) params.set("mx_valid_only", "true");
+    if (f.has_notes) params.set("has_notes", "true");
+    if (f.enrichment_status) params.set("enrichment_status", f.enrichment_status);
+    if (f.city) params.set("city", f.city);
+    if (f.category) params.set("category", f.category);
+    if (f.job_id) params.set("job_id", f.job_id);
+    if (f.search) params.set("search", f.search);
+
+    const parsedMinRating = f.min_rating !== "" ? parseFloat(f.min_rating) : NaN;
+    if (f.high_rated) {
+      const effMin = Number.isFinite(parsedMinRating) ? Math.max(4.5, parsedMinRating) : 4.5;
+      params.set("min_rating", String(effMin));
+    } else if (Number.isFinite(parsedMinRating)) {
+      params.set("min_rating", String(parsedMinRating));
+    }
+    if (f.max_rating !== "" && Number.isFinite(parseFloat(f.max_rating))) {
+      params.set("max_rating", f.max_rating);
+    }
+    if (f.min_reviews !== "" && Number.isFinite(parseInt(f.min_reviews, 10))) {
+      params.set("min_reviews", f.min_reviews);
+    }
+    if (f.max_reviews !== "" && Number.isFinite(parseInt(f.max_reviews, 10))) {
+      params.set("max_reviews", f.max_reviews);
+    }
+    if (f.sort_by && f.sort_by !== "newest") {
+      params.set("sort_by", f.sort_by);
     }
     return params;
   }
 
+  function countExtraFilters() {
+    const f = state.filters;
+    let count = 0;
+    if (f.job_id) count++;
+    if (f.social_platform) count++;
+    if (f.enrichment_status) count++;
+    if (f.min_rating !== "") count++;
+    if (f.max_rating !== "") count++;
+    if (f.min_reviews !== "") count++;
+    if (f.max_reviews !== "") count++;
+    if (f.mx_valid_only) count++;
+    if (f.has_notes) count++;
+    return count;
+  }
+
   function syncSegmentButtons() {
     const f = state.filters;
-    const anySeg = f.starred_only || f.has_whatsapp || f.has_email || f.no_website;
-    el("segAll").setAttribute("aria-pressed", String(!anySeg));
-    el("fltStarred").setAttribute("aria-pressed", String(f.starred_only));
-    el("fltHasWa").setAttribute("aria-pressed", String(f.has_whatsapp));
-    el("fltHasEmail").setAttribute("aria-pressed", String(f.has_email));
-    el("fltNoWebsite").setAttribute("aria-pressed", String(f.no_website));
+    const anySeg =
+      f.starred_only ||
+      f.has_whatsapp ||
+      f.has_email ||
+      f.has_website ||
+      f.no_website ||
+      f.has_social ||
+      f.high_rated;
+    const states = [
+      ["segAll", !anySeg],
+      ["fltStarred", f.starred_only],
+      ["fltHasWa", f.has_whatsapp],
+      ["fltHasEmail", f.has_email],
+      ["fltHasWebsite", f.has_website],
+      ["fltNoWebsite", f.no_website],
+      ["fltHasSocial", f.has_social],
+      ["fltHighRated", f.high_rated],
+    ];
+    states.forEach(([id, active]) => {
+      const node = el(id);
+      if (!node) return;
+      node.setAttribute("aria-pressed", String(Boolean(active)));
+      node.classList.toggle("is-active", Boolean(active));
+    });
+
+    const extraBtn = el("toggleExtraFilterBtn");
+    if (extraBtn) {
+      const extraCount = countExtraFilters();
+      extraBtn.textContent = extraCount > 0 ? `Filter Lanjutan (${extraCount})` : "Filter Lanjutan";
+      extraBtn.setAttribute("aria-pressed", String(extraCount > 0));
+    }
+  }
+
+  function resetLeadFilters(reload = true) {
+    state.filters = {
+      starred_only: false,
+      has_whatsapp: false,
+      has_email: false,
+      has_website: false,
+      no_website: false,
+      has_social: false,
+      high_rated: false,
+      mx_valid_only: false,
+      has_notes: false,
+      city: "",
+      category: "",
+      social_platform: "",
+      enrichment_status: "",
+      job_id: "",
+      search: "",
+      min_rating: "",
+      max_rating: "",
+      min_reviews: "",
+      max_reviews: "",
+      sort_by: "newest",
+    };
+    syncSegmentButtons();
+    if (el("fltSearch")) el("fltSearch").value = "";
+    if (el("fltCity")) el("fltCity").value = "";
+    if (el("fltCategory")) el("fltCategory").value = "";
+    if (el("fltSort")) el("fltSort").value = "newest";
+    if (el("fltJob")) el("fltJob").value = "";
+    if (el("fltSocialPlatform")) el("fltSocialPlatform").value = "";
+    if (el("fltEnrichStatus")) el("fltEnrichStatus").value = "";
+    if (el("fltMinRating")) el("fltMinRating").value = "";
+    if (el("fltMaxRating")) el("fltMaxRating").value = "";
+    if (el("fltMinReviews")) el("fltMinReviews").value = "";
+    if (el("fltMaxReviews")) el("fltMaxReviews").value = "";
+    if (el("fltMxValid")) el("fltMxValid").checked = false;
+    if (el("fltHasNotes")) el("fltHasNotes").checked = false;
+    if (reload) loadLeads();
   }
 
   function hasActiveFilter() {
@@ -324,13 +473,71 @@
       f.starred_only ||
         f.has_whatsapp ||
         f.has_email ||
+        f.has_website ||
         f.no_website ||
+        f.has_social ||
+        f.high_rated ||
+        f.mx_valid_only ||
+        f.has_notes ||
         f.city ||
+        f.category ||
+        f.social_platform ||
+        f.enrichment_status ||
         f.job_id ||
         f.search ||
         f.min_rating !== "" ||
-        f.min_reviews !== ""
+        f.max_rating !== "" ||
+        f.min_reviews !== "" ||
+        f.max_reviews !== ""
     );
+  }
+
+  function applyClientLeadFallbackFilters(items) {
+    const f = state.filters;
+    return items.filter((lead) => {
+      const hasWeb = Boolean(lead.has_website && lead.website_url);
+      if (f.has_website && !hasWeb) return false;
+      if (f.no_website && hasWeb) return false;
+      if (f.has_whatsapp && !(lead.whatsapp_url || lead.phone_normalized)) return false;
+      if (f.has_email && !lead.primary_email) return false;
+      if (f.starred_only && !lead.is_starred) return false;
+      const hasSocial = Boolean(
+        lead.instagram_url || lead.facebook_url || lead.tiktok_url || lead.linkedin_url
+      );
+      if (f.has_social && !hasSocial) return false;
+      if (f.social_platform) {
+        const key = `${f.social_platform}_url`;
+        if (!lead[key]) return false;
+      }
+      if (f.mx_valid_only && lead.email_mx_valid !== true) return false;
+      if (f.has_notes && !(lead.notes && lead.notes.trim())) return false;
+      if (f.category && (lead.category || "").toLowerCase() !== f.category.toLowerCase()) return false;
+      if (f.enrichment_status) {
+        const st = (lead.enrichment_status || "").toLowerCase();
+        if (f.enrichment_status === "skipped" || f.enrichment_status === "no_website") {
+          if (st !== "skipped" && st !== "no_website" && hasWeb) return false;
+        } else if (st !== f.enrichment_status.toLowerCase()) {
+          return false;
+        }
+      }
+      const minR = f.high_rated
+        ? Math.max(4.5, parseFloat(f.min_rating) || 0)
+        : f.min_rating !== ""
+          ? parseFloat(f.min_rating)
+          : NaN;
+      if (Number.isFinite(minR) && (lead.rating === null || lead.rating === undefined || lead.rating < minR)) {
+        return false;
+      }
+      if (f.max_rating !== "" && Number.isFinite(parseFloat(f.max_rating))) {
+        if (lead.rating === null || lead.rating === undefined || lead.rating > parseFloat(f.max_rating)) {
+          return false;
+        }
+      }
+      if (f.max_reviews !== "" && Number.isFinite(parseInt(f.max_reviews, 10))) {
+        if ((lead.review_count || 0) > parseInt(f.max_reviews, 10)) return false;
+      }
+      return true;
+    });
   }
 
   async function loadLeads() {
@@ -341,10 +548,16 @@
 
     try {
       const params = buildFilterQuery();
-      params.set("limit", "200");
+      params.set("limit", state.staleBackendDetected ? "1000" : "200");
       const data = await api(`/api/leads?${params.toString()}`);
-      state.leads = data.items || [];
-      state.totalLeads = data.total ?? state.leads.length;
+      const rawItems = data.items || [];
+      if (state.staleBackendDetected) {
+        state.leads = applyClientLeadFallbackFilters(rawItems);
+        state.totalLeads = state.leads.length;
+      } else {
+        state.leads = rawItems;
+        state.totalLeads = data.total ?? state.leads.length;
+      }
       el("leadsLoadingState").hidden = true;
       renderLeadsTable();
     } catch (err) {
@@ -585,6 +798,14 @@
     grid.innerHTML = filtered
       .map((item) => {
         const badge = badgeMap[item.status] || badgeMap.error;
+        const confTag =
+          item.status === "found" && Number(item.confidence) > 0
+            ? `<span class="status-tag ${Number(item.confidence) >= 75 ? "is-ok" : "is-warn"} mono-text">${escapeHtml(item.confidence)}% ${escapeHtml(item.confidence_label || "")}</span>`
+            : `<span class="status-tag ${badge.cls}">${badge.text}</span>`;
+        const reasonsHtml =
+          Array.isArray(item.match_reasons) && item.match_reasons.length > 0
+            ? `<span class="row-sub match-reason-line">${escapeHtml(item.match_reasons.slice(0, 2).join(" | "))}</span>`
+            : "";
         const statsMeta =
           item.extra && item.extra.public_repos !== undefined
             ? `<span class="row-sub mono-text">${item.extra.public_repos} repo / ${item.extra.followers || 0} followers</span>`
@@ -593,10 +814,11 @@
           <div class="platform-item ${item.status === "found" ? "is-found" : ""}">
             <div class="platform-item-top">
               <strong>${escapeHtml(item.label)}</strong>
-              <span class="status-tag ${badge.cls}">${badge.text}</span>
+              ${confTag}
             </div>
             ${item.title ? `<span class="row-sub">${escapeHtml(item.title)}</span>` : ""}
-            ${item.bio ? `<span class="row-sub">${escapeHtml(item.bio.slice(0, 120))}</span>` : ""}
+            ${item.bio ? `<span class="row-sub">${escapeHtml(item.bio.slice(0, 140))}</span>` : ""}
+            ${reasonsHtml}
             ${statsMeta}
             <div class="contact-inline">
               <a class="text-link mono-text" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.url)}</a>
@@ -610,6 +832,11 @@
 
   function renderPeopleLookupResult(data) {
     state.peopleLookupData = data;
+    const foundCount = (data.platforms || []).filter((p) => p.status === "found").length;
+    state.peoplePlatFilter = foundCount > 0 ? "found" : "all";
+    document.querySelectorAll("[data-plat-filter]").forEach((b) => {
+      b.classList.toggle("is-selected", (b.dataset.platFilter || "all") === state.peoplePlatFilter);
+    });
     const s = data.summary || {};
 
     el("dossierName").textContent = s.full_name || "Profil Publik";
@@ -841,9 +1068,10 @@
 
     el("dossierTeamList").addEventListener("click", async (e) => {
       const btn = e.target.closest("button[data-save-team-idx]");
-      if (!btn || !state.peopleLookupData) return;
+      if (!btn || btn.disabled || !state.peopleLookupData) return;
       const member = (state.peopleLookupData.website_team || [])[Number(btn.dataset.saveTeamIdx)];
       if (!member) return;
+      btn.disabled = true;
       try {
         await api("/api/people", {
           method: "POST",
@@ -860,6 +1088,8 @@
         loadSavedPeople();
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -905,15 +1135,18 @@
         const target = state.peopleSaved.find((p) => p.id === id);
         if (target) openPersonDrawer(target, btn);
       } else if (action === "star") {
+        if (btn.disabled) return;
         const current = btn.getAttribute("aria-pressed") === "true";
+        btn.disabled = true;
         try {
           await api(`/api/people/${id}`, {
             method: "PATCH",
             body: JSON.stringify({ is_starred: !current }),
           });
-          loadSavedPeople();
+          await loadSavedPeople();
         } catch (err) {
           showToast(err.message, "error");
+          btn.disabled = false;
         }
       }
     });
@@ -952,13 +1185,14 @@
     if (query.trim().length >= 2) {
       const rawQ = query.trim();
       items.push({
-        group: "Eksplorasi Instan",
-        label: `Telusuri "${rawQ}" sampai ke akar`,
+        group: "Eksplorasi",
+        label: `Cari "${rawQ}" di Eksplorasi`,
         sub: DEEP_TYPE_LABELS[clientClassifyQuery(rawQ)] || "Otomatis",
         run: () => {
           switchView("explore");
           el("deepQueryInput").value = rawQ;
           updateDetectBadge();
+          syncDeepSubmitState();
           runDeepSearch(rawQ, "auto");
         },
       });
@@ -1075,7 +1309,7 @@
 
   function syncJobFilterDropdown(jobs) {
     const select = el("fltJob");
-    const prev = select.value;
+    const desired = state.filters.job_id || select.value;
     select.innerHTML = '<option value="">Semua job</option>';
     jobs.forEach((job) => {
       const opt = document.createElement("option");
@@ -1083,7 +1317,9 @@
       opt.textContent = `#${job.id} ${job.keyword}`;
       select.appendChild(opt);
     });
-    if (jobs.some((j) => String(j.id) === prev)) select.value = prev;
+    if (desired && jobs.some((j) => String(j.id) === String(desired))) {
+      select.value = String(desired);
+    }
   }
 
   function isJobActiveStatus(status) {
@@ -1205,7 +1441,12 @@
     li.textContent = `[${entry.time}] ${entry.message}`;
     list.appendChild(li);
     while (list.children.length > 80) list.removeChild(list.firstChild);
-    el("liveLogDrawer").scrollTop = el("liveLogDrawer").scrollHeight;
+    const drawer = el("liveLogDrawer");
+    if (drawer && !drawer.hidden) {
+      requestAnimationFrame(() => {
+        drawer.scrollTop = drawer.scrollHeight;
+      });
+    }
   }
 
   async function loadJobs() {
@@ -1282,14 +1523,6 @@
       const open = box.hidden;
       box.hidden = !open;
       el("toggleAdvancedScrapeBtn").setAttribute("aria-expanded", String(open));
-    });
-
-    document.querySelectorAll(".preset-btn[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus)) return;
-        el("inputKeyword").value = btn.dataset.preset || "";
-        el("inputCities").focus();
-      });
     });
 
     el("scrapeForm").addEventListener("submit", async (e) => {
@@ -1402,6 +1635,11 @@
       drawer.hidden = !open;
       el("btnToggleLog").setAttribute("aria-expanded", String(open));
       el("btnToggleLog").textContent = open ? "Tutup Log" : "Lihat Log";
+      if (open) {
+        requestAnimationFrame(() => {
+          drawer.scrollTop = drawer.scrollHeight;
+        });
+      }
     });
 
     const dismissBtn = el("btnDismissJob");
@@ -1415,7 +1653,10 @@
       state.filters.starred_only = false;
       state.filters.has_whatsapp = false;
       state.filters.has_email = false;
+      state.filters.has_website = false;
       state.filters.no_website = false;
+      state.filters.has_social = false;
+      state.filters.high_rated = false;
       syncSegmentButtons();
       loadLeads();
     });
@@ -1424,12 +1665,22 @@
       ["fltStarred", "starred_only"],
       ["fltHasWa", "has_whatsapp"],
       ["fltHasEmail", "has_email"],
+      ["fltHasWebsite", "has_website"],
       ["fltNoWebsite", "no_website"],
+      ["fltHasSocial", "has_social"],
+      ["fltHighRated", "high_rated"],
     ];
 
     toggleSegments.forEach(([id, key]) => {
-      el(id).addEventListener("click", () => {
+      const btn = el(id);
+      if (!btn) return;
+      btn.addEventListener("click", () => {
         state.filters[key] = !state.filters[key];
+        if (key === "has_website" && state.filters.has_website) {
+          state.filters.no_website = false;
+        } else if (key === "no_website" && state.filters.no_website) {
+          state.filters.has_website = false;
+        }
         syncSegmentButtons();
         loadLeads();
       });
@@ -1453,48 +1704,121 @@
       state.filters.city = el("fltCity").value;
       loadLeads();
     });
+    if (el("fltCategory")) {
+      el("fltCategory").addEventListener("change", () => {
+        state.filters.category = el("fltCategory").value;
+        loadLeads();
+      });
+    }
     el("fltSort").addEventListener("change", () => {
       state.filters.sort_by = el("fltSort").value;
       loadLeads();
     });
     el("fltJob").addEventListener("change", () => {
       state.filters.job_id = el("fltJob").value;
-      loadLeads();
-    });
-    el("fltMinRating").addEventListener("change", () => {
-      state.filters.min_rating = el("fltMinRating").value;
-      loadLeads();
-    });
-    el("fltMinReviews").addEventListener("change", () => {
-      state.filters.min_reviews = el("fltMinReviews").value;
-      loadLeads();
-    });
-
-    function resetFilters() {
-      state.filters = {
-        starred_only: false,
-        has_whatsapp: false,
-        has_email: false,
-        no_website: false,
-        city: "",
-        job_id: "",
-        search: "",
-        min_rating: "",
-        min_reviews: "",
-        sort_by: "newest",
-      };
       syncSegmentButtons();
-      el("fltSearch").value = "";
-      el("fltCity").value = "";
-      el("fltSort").value = "newest";
-      el("fltJob").value = "";
-      el("fltMinRating").value = "";
-      el("fltMinReviews").value = "";
       loadLeads();
+    });
+    if (el("fltSocialPlatform")) {
+      el("fltSocialPlatform").addEventListener("change", () => {
+        state.filters.social_platform = el("fltSocialPlatform").value;
+        syncSegmentButtons();
+        loadLeads();
+      });
+    }
+    if (el("fltEnrichStatus")) {
+      el("fltEnrichStatus").addEventListener("change", () => {
+        state.filters.enrichment_status = el("fltEnrichStatus").value;
+        syncSegmentButtons();
+        loadLeads();
+      });
+    }
+    let numTimer = null;
+    function applyNumericFilters(sourceKey, immediate = false) {
+      const clampInput = (id, min, max, isInt) => {
+        const node = el(id);
+        if (!node) return "";
+        const raw = node.value.trim();
+        if (raw === "") return "";
+        const val = isInt ? parseInt(raw, 10) : parseFloat(raw);
+        if (!Number.isFinite(val)) return "";
+        const clamped = Math.max(min, Math.min(max, val));
+        if (immediate && clamped !== val) node.value = String(clamped);
+        return String(clamped);
+      };
+
+      state.filters.min_rating = clampInput("fltMinRating", 0, 5, false);
+      state.filters.max_rating = clampInput("fltMaxRating", 0, 5, false);
+      state.filters.min_reviews = clampInput("fltMinReviews", 0, 10000000, true);
+      state.filters.max_reviews = clampInput("fltMaxReviews", 0, 10000000, true);
+
+      if (
+        state.filters.min_rating !== "" &&
+        state.filters.max_rating !== "" &&
+        parseFloat(state.filters.min_rating) > parseFloat(state.filters.max_rating)
+      ) {
+        if (sourceKey === "min_rating") {
+          state.filters.max_rating = state.filters.min_rating;
+          if (el("fltMaxRating")) el("fltMaxRating").value = state.filters.max_rating;
+        } else {
+          state.filters.min_rating = state.filters.max_rating;
+          if (el("fltMinRating")) el("fltMinRating").value = state.filters.min_rating;
+        }
+        showToast("Rentang rating disesuaikan agar minimum tidak melebihi maksimum.", "info");
+      }
+
+      if (
+        state.filters.min_reviews !== "" &&
+        state.filters.max_reviews !== "" &&
+        parseInt(state.filters.min_reviews, 10) > parseInt(state.filters.max_reviews, 10)
+      ) {
+        if (sourceKey === "min_reviews") {
+          state.filters.max_reviews = state.filters.min_reviews;
+          if (el("fltMaxReviews")) el("fltMaxReviews").value = state.filters.max_reviews;
+        } else {
+          state.filters.min_reviews = state.filters.max_reviews;
+          if (el("fltMinReviews")) el("fltMinReviews").value = state.filters.min_reviews;
+        }
+        showToast("Rentang ulasan disesuaikan agar minimum tidak melebihi maksimum.", "info");
+      }
+
+      syncSegmentButtons();
+      clearTimeout(numTimer);
+      if (immediate) {
+        loadLeads();
+      } else {
+        numTimer = setTimeout(loadLeads, 260);
+      }
     }
 
-    el("resetFiltersBtn").addEventListener("click", resetFilters);
-    el("emptyResetBtn").addEventListener("click", resetFilters);
+    [
+      ["fltMinRating", "min_rating"],
+      ["fltMaxRating", "max_rating"],
+      ["fltMinReviews", "min_reviews"],
+      ["fltMaxReviews", "max_reviews"],
+    ].forEach(([id, key]) => {
+      const node = el(id);
+      if (!node) return;
+      node.addEventListener("input", () => applyNumericFilters(key, false));
+      node.addEventListener("change", () => applyNumericFilters(key, true));
+    });
+    if (el("fltMxValid")) {
+      el("fltMxValid").addEventListener("change", () => {
+        state.filters.mx_valid_only = el("fltMxValid").checked;
+        syncSegmentButtons();
+        loadLeads();
+      });
+    }
+    if (el("fltHasNotes")) {
+      el("fltHasNotes").addEventListener("change", () => {
+        state.filters.has_notes = el("fltHasNotes").checked;
+        syncSegmentButtons();
+        loadLeads();
+      });
+    }
+
+    el("resetFiltersBtn").addEventListener("click", () => resetLeadFilters(true));
+    el("emptyResetBtn").addEventListener("click", () => resetLeadFilters(true));
     el("refreshLeadsBtn").addEventListener("click", () => {
       loadStats();
       loadLeads();
@@ -1987,32 +2311,48 @@
     const platforms = result.platforms || [];
     if (platforms.length > 0) {
       const badgeMap = {
-        found: { text: "Ditemukan", cls: "is-ok" },
+        found: { text: "Terverifikasi", cls: "is-ok" },
         not_found: { text: "Tidak Ada", cls: "" },
         restricted: { text: "Cek Manual", cls: "is-warn" },
         error: { text: "Timeout", cls: "is-danger" },
       };
       blocks.push(`
         <div class="sub-block">
-          <h3>Jejak Lintas Platform &amp; Sosial Media (${platforms.length})</h3>
+          <h3>Akun &amp; Profil Terverifikasi (${platforms.length})</h3>
           <div class="platform-grid">
             ${platforms
               .map((item) => {
                 const badge = badgeMap[item.status] || badgeMap.error;
+                const confTag =
+                  item.status === "found" && Number(item.confidence) > 0
+                    ? `<span class="status-tag ${Number(item.confidence) >= 75 ? "is-ok" : "is-warn"} mono-text">${escapeHtml(item.confidence)}% ${escapeHtml(item.confidence_label || "")}</span>`
+                    : `<span class="status-tag ${badge.cls}">${badge.text}</span>`;
+                const reasonsHtml =
+                  Array.isArray(item.match_reasons) && item.match_reasons.length > 0
+                    ? `<span class="row-sub match-reason-line">${escapeHtml(item.match_reasons.slice(0, 2).join(" | "))}</span>`
+                    : "";
                 return `
                   <div class="platform-item ${item.status === "found" ? "is-found" : ""}">
                     <div class="platform-item-top">
                       <strong>${escapeHtml(item.label)}</strong>
-                      <span class="status-tag ${badge.cls}">${badge.text}</span>
+                      ${confTag}
                     </div>
                     ${item.title ? `<span class="row-sub">${escapeHtml(item.title)}</span>` : ""}
-                    ${item.bio ? `<span class="row-sub">${escapeHtml(item.bio.slice(0, 140))}</span>` : ""}
+                    ${item.bio ? `<span class="row-sub">${escapeHtml(item.bio.slice(0, 150))}</span>` : ""}
+                    ${reasonsHtml}
                     ${fullUrlLine(item.url, "Link " + item.label)}
                   </div>
                 `;
               })
               .join("")}
           </div>
+        </div>
+      `);
+    } else if (result.detected_type === "person" || result.detected_type === "username") {
+      blocks.push(`
+        <div class="sub-block">
+          <h3>Akun &amp; Profil Terverifikasi (0)</h3>
+          <p class="card-copy">Tidak ada akun yang lolos verifikasi kecocokan identitas (akun kosong, 404, login wall, dan nama orang lain otomatis dibuang agar hasil tidak ngawur). Tambahkan kota, kampus, atau instansi setelah koma (contoh: <code>Nama Lengkap, Bandung</code>) atau gunakan tautan pencarian terarah di tab <strong>Sumber &amp; Tautan</strong>.</p>
         </div>
       `);
     }
@@ -2731,7 +3071,7 @@
   function finishDeepSearchUi() {
     el("deepProgressCard").hidden = true;
     const btn = el("runDeepSearchBtn");
-    btn.textContent = "Telusuri";
+    btn.textContent = "Cari";
     syncDeepSubmitState();
   }
 
@@ -2741,13 +3081,13 @@
     state.deepEventSource.close();
     state.deepEventSource = null;
     finishDeepSearchUi();
-    if (!silent) showToast("Investigasi dibatalkan.", "info");
+    if (!silent) showToast("Pencarian dibatalkan.", "info");
   }
 
   function runDeepSearch(query, mode = "auto") {
     const clean = (query || "").trim();
     if (!clean) {
-      showToast("Ketik domain, email, username, IP, nomor HP, atau topik terlebih dahulu.", "error");
+      showToast("Ketik nama, domain, email, username, IP, nomor HP, atau file terlebih dahulu.", "error");
       el("deepQueryInput").focus();
       return;
     }
@@ -2757,13 +3097,13 @@
     }
 
     el("deepStepList").innerHTML = "";
-    el("deepProgressBadge").textContent = "Menyelami sumber";
-    el("deepProgressTitle").textContent = `Menggali "${clean}"...`;
+    el("deepProgressBadge").textContent = "Memproses";
+    el("deepProgressTitle").textContent = `Mencari "${clean}"...`;
     el("deepProgressCard").hidden = false;
 
     const btn = el("runDeepSearchBtn");
     btn.disabled = true;
-    btn.textContent = "Menyelami...";
+    btn.textContent = "Mencari...";
 
     const url = `/api/deep/stream?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(mode)}`;
     const es = new EventSource(url);
@@ -2888,34 +3228,16 @@
       });
     });
 
-    // Sample chips only fill and focus the search box; they never auto-run while input is empty.
-    document.querySelectorAll("[data-deep-sample]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sample = (btn.dataset.deepSample || "").trim();
-        if (!sample) return;
-        queryInput.value = sample;
-        state.deepMode = "auto";
-        document.querySelectorAll("[data-deep-mode]").forEach((b) => {
-          const active = b.dataset.deepMode === "auto";
-          b.classList.toggle("is-active", active);
-          b.setAttribute("aria-pressed", String(active));
-        });
-        updateDetectBadge();
-        syncDeepSubmitState();
-        queryInput.focus();
-      });
-    });
-
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (state.deepEventSource) {
-        showToast("Investigasi sedang berjalan. Klik Batal jika ingin menghentikannya.", "info");
+        showToast("Pencarian sedang berjalan. Klik Batal jika ingin menghentikannya.", "info");
         return;
       }
       const val = queryInput.value.trim();
       if (!val) {
         syncDeepSubmitState();
-        showToast("Isi kolom pencarian terlebih dahulu sebelum menekan Telusuri.", "error");
+        showToast("Isi kolom pencarian terlebih dahulu.", "error");
         queryInput.focus();
         return;
       }
@@ -2964,6 +3286,10 @@
         (state.deepCurrentResult && (state.deepCurrentResult.maps_escalation_hint || state.deepCurrentResult.query)) ||
         "";
       switchView("leads");
+      if (state.isSubmittingScrape || isJobActiveStatus(state.activeJobStatus)) {
+        showToast("Scraping sedang berjalan. Tunggu selesai atau hentikan dulu sebelum memulai kata kunci baru.", "info");
+        return;
+      }
       if (hint) el("inputKeyword").value = hint;
       el("inputCities").focus();
       showToast("Kata kunci disiapkan di Scraper Maps. Isi kota tujuan lalu mulai.", "ok");
@@ -2985,9 +3311,10 @@
       }
 
       const savePersonBtn = e.target.closest("button[data-deep-save-person]");
-      if (savePersonBtn && state.deepCurrentResult) {
+      if (savePersonBtn && !savePersonBtn.disabled && state.deepCurrentResult) {
         const member = (state.deepCurrentResult.people || [])[Number(savePersonBtn.dataset.deepSavePerson)];
         if (!member) return;
+        savePersonBtn.disabled = true;
         try {
           await api("/api/people", {
             method: "POST",
@@ -3004,6 +3331,8 @@
           loadSavedPeople();
         } catch (err) {
           showToast(err.message, "error");
+        } finally {
+          savePersonBtn.disabled = false;
         }
         return;
       }
@@ -3045,6 +3374,8 @@
       } else if (action === "xlsx") {
         triggerDownload(`/api/investigations/${id}/export/xlsx`);
       } else if (action === "delete") {
+        if (btn.disabled) return;
+        btn.disabled = true;
         try {
           await api(`/api/investigations/${id}`, { method: "DELETE" });
           if (state.deepCurrentInvId === id) {
@@ -3056,6 +3387,7 @@
           showToast(`Riwayat eksplorasi #${id} dihapus.`, "ok");
         } catch (err) {
           showToast(err.message, "error");
+          btn.disabled = false;
         }
       }
     });
@@ -3079,9 +3411,20 @@
   function initSettingsAndBackup() {
     el("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = el("settingsForm").querySelector('button[type="submit"]');
+      if (submitBtn && submitBtn.disabled) return;
       const feedback = el("settingsFeedback");
       feedback.classList.remove("is-error");
+
+      const delayMin = Math.max(0.2, Math.min(30, parseFloat(el("setDelayMin").value) || 1.2));
+      const delayMax = Math.max(delayMin, Math.min(60, parseFloat(el("setDelayMax").value) || 3.0));
+      const concurrency = Math.max(1, Math.min(20, parseInt(el("setConcurrency").value, 10) || 6));
+      el("setDelayMin").value = String(delayMin);
+      el("setDelayMax").value = String(delayMax);
+      el("setConcurrency").value = String(concurrency);
+
       feedback.textContent = "Menyimpan...";
+      if (submitBtn) submitBtn.disabled = true;
       const proxies = el("setProxies")
         .value.split(/\r?\n/)
         .map((line) => line.trim())
@@ -3092,9 +3435,9 @@
           method: "PUT",
           body: JSON.stringify({
             proxies,
-            delay_min_sec: parseFloat(el("setDelayMin").value) || 1.2,
-            delay_max_sec: parseFloat(el("setDelayMax").value) || 3.0,
-            enrich_concurrency: parseInt(el("setConcurrency").value, 10) || 6,
+            delay_min_sec: delayMin,
+            delay_max_sec: delayMax,
+            enrich_concurrency: concurrency,
             rotate_user_agent: el("setRotateUa").checked,
             default_headless: el("setDefaultHeadless").checked,
           }),
@@ -3104,6 +3447,8 @@
       } catch (err) {
         feedback.classList.add("is-error");
         feedback.textContent = err.message;
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -3127,10 +3472,9 @@
         el("deepProgressCard").hidden = true;
         state.deepCurrentResult = null;
         state.deepCurrentInvId = null;
-        state.filters.job_id = "";
-        el("fltJob").value = "";
+        resetLeadFilters(false);
         dismissLiveJobStrip();
-        updateStatsUi(res.stats, []);
+        updateStatsUi(res.stats, [], []);
         loadInvestigations();
         loadJobs();
         loadLeads();
@@ -3167,20 +3511,10 @@
     const es = new EventSource("/api/events");
     state.eventSource = es;
 
-    es.onopen = () => {
-      el("streamMarker").classList.remove("is-offline");
-      el("streamLabel").textContent = "Lokal aktif";
-    };
-
-    es.onerror = () => {
-      el("streamMarker").classList.add("is-offline");
-      el("streamLabel").textContent = "Menyambung ulang";
-    };
-
     es.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.stats) updateStatsUi(msg.stats);
+        if (msg.stats) updateStatsUi(msg.stats, msg.cities, msg.categories);
         if (
           msg.type === "log" &&
           msg.entry &&
@@ -3209,6 +3543,9 @@
           if (["completed", "stopped", "running", "failed"].includes(msg.job.status)) {
             scheduleLeadsRefresh(isTerminal);
           }
+          if (isTerminal) {
+            loadStats();
+          }
         }
       } catch {
         // Ignore non-JSON SSE keep-alive frames.
@@ -3235,6 +3572,11 @@
     loadLeads();
     loadSavedPeople();
     initEventStream();
+
+    window.addEventListener("beforeunload", () => {
+      if (state.eventSource) state.eventSource.close();
+      if (state.deepEventSource) state.deepEventSource.close();
+    });
   }
 
   document.addEventListener("DOMContentLoaded", boot);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>LeadDesk | Riset Mendalam &amp; Data Lokal</title>
+  <title>LeadDesk</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
     >
   </noscript>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261208c">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
@@ -62,13 +62,9 @@
               <circle cx="9" cy="9" r="5.5"/>
               <line x1="13.2" y1="13.2" x2="17" y2="17"/>
             </svg>
-            <span class="cmd-label">Cari Cepat</span>
+            <span class="cmd-label">Cari</span>
             <kbd class="kbd-hint">Ctrl+K</kbd>
           </button>
-          <div class="conn-pill" id="streamStatus" role="status" aria-live="polite">
-            <span class="conn-dot" id="streamMarker" aria-hidden="true"></span>
-            <span class="conn-text" id="streamLabel">Lokal aktif</span>
-          </div>
           <button
             type="button"
             class="theme-btn"
@@ -91,26 +87,26 @@
     <main class="main-shell" id="main-content">
       <div class="page-head" id="pageHead">
         <div>
-          <h1 class="hero-heading" id="pageTitle">Eksplorasi Data Mendalam</h1>
-          <p class="hero-lead" id="pageSubtitle">Pencarian global skala dunia: orang &amp; sosmed lintas negara, file GIS (.shp/.geojson/.kml), dokumen (.pdf/.docx/.xlsx/.csv), repo/kode, domain, email, IP, telepon internasional, atau topik apa saja lengkap dengan tautan penuhnya.</p>
+          <h1 class="hero-heading" id="pageTitle">Eksplorasi</h1>
+          <p class="hero-lead" id="pageSubtitle">Cari orang, akun sosial, domain, email, file, repo, IP, atau nomor telepon.</p>
         </div>
         <button type="button" class="btn btn-secondary" id="openManualLeadBtn" hidden>+ Data Manual</button>
       </div>
 
-      <!-- View 1: Universal Deep Search (Default Minimalist Hero) -->
+      <!-- View 1: Universal Search -->
       <section class="view-panel is-visible" id="view-explore" aria-labelledby="pageTitle">
         <form class="omnibox-card" id="deepSearchForm" novalidate>
           <div class="omnibox-row">
-            <label for="deepQueryInput" class="sr-only">Ketik nama orang, file shp/docs/pdf, repo, domain, email, IP, telepon global, atau kata kunci apa saja</label>
+            <label for="deepQueryInput" class="sr-only">Ketik nama orang, username, file, repo, domain, email, IP, atau telepon</label>
             <input
               id="deepQueryInput"
               type="search"
-              placeholder="Ketik apa saja skala global: nama orang, batas wilayah shp, laporan pdf/docx, repo, domain, +1/08xx..."
+              placeholder="Ketik nama (mis. Budi Santoso, Bandung), @username, domain, email, file, atau IP..."
               autocomplete="off"
               required
             >
             <span class="detect-badge mono-text" id="liveDetectBadge">Otomatis</span>
-            <button type="submit" class="btn btn-primary" id="runDeepSearchBtn" disabled>Telusuri</button>
+            <button type="submit" class="btn btn-primary" id="runDeepSearchBtn" disabled>Cari</button>
           </div>
 
           <div class="omnibox-foot">
@@ -126,23 +122,14 @@
               <button type="button" class="mode-pill" data-deep-mode="phone" aria-pressed="false">Telepon</button>
               <button type="button" class="mode-pill" data-deep-mode="topic" aria-pressed="false">Topik / Bisnis</button>
             </div>
-
-            <div class="preset-strip" role="group" aria-label="Isi contoh cepat ke kotak pencarian">
-              <span class="preset-hint">Isi contoh:</span>
-              <button type="button" class="preset-btn" data-deep-sample="indonesia administrative shp">indonesia administrative shp</button>
-              <button type="button" class="preset-btn" data-deep-sample="Sandhika Galih">Sandhika Galih</button>
-              <button type="button" class="preset-btn" data-deep-sample="local:deep_search">local:deep_search</button>
-              <button type="button" class="preset-btn" data-deep-sample="fastapi/fastapi">fastapi/fastapi</button>
-              <button type="button" class="preset-btn" data-deep-sample="0812-3456-7890">0812-3456-7890</button>
-            </div>
           </div>
         </form>
 
         <!-- Live SSE Investigation Stepper -->
         <section class="progress-card" id="deepProgressCard" aria-live="polite" hidden>
           <div class="progress-head">
-            <span class="status-tag is-warn" id="deepProgressBadge">Menyelami sumber</span>
-            <strong id="deepProgressTitle">Menjalankan investigasi...</strong>
+            <span class="status-tag is-warn" id="deepProgressBadge">Memproses</span>
+            <strong id="deepProgressTitle">Menjalankan pencarian...</strong>
             <button type="button" class="btn btn-secondary btn-sm" id="cancelDeepSearchBtn">Batal</button>
           </div>
           <ol class="step-stream" id="deepStepList"></ol>
@@ -156,13 +143,13 @@
                 <span class="status-tag is-ok" id="deepTypeTag">Domain</span>
                 <span class="mono-text row-sub" id="deepQueryEcho"></span>
               </div>
-              <h2 class="dossier-title" id="deepHeadline">Hasil Investigasi</h2>
+              <h2 class="dossier-title" id="deepHeadline">Hasil Pencarian</h2>
               <p class="card-copy" id="deepSummary"></p>
             </div>
 
             <div class="dossier-actions">
               <button type="button" class="btn btn-secondary btn-sm" id="deepCopyAllLinksBtn">Salin Semua Link</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="deepEscalateMapsBtn" hidden>Lanjut Scraper Maps</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="deepEscalateMapsBtn" hidden>Lanjut ke Maps</button>
               <button type="button" class="btn btn-secondary btn-sm" id="deepExportXlsxBtn">Excel</button>
               <button type="button" class="btn btn-secondary btn-sm" id="deepExportJsonBtn">JSON</button>
             </div>
@@ -170,11 +157,11 @@
 
           <div class="facts-grid" id="deepFactsGrid"></div>
 
-          <div class="subtab-bar" role="tablist" aria-label="Bagian hasil investigasi mendalam">
+          <div class="subtab-bar" role="tablist" aria-label="Bagian hasil pencarian">
             <button type="button" class="subtab-btn is-active" role="tab" aria-selected="true" data-dossier-tab="contacts">Ringkasan &amp; Kontak</button>
-            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="technical">Teknis &amp; Akar</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="technical">Detail Teknis</button>
             <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="sources">Sumber &amp; Tautan</button>
-            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="raw">JSON Mentah</button>
+            <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-dossier-tab="raw">JSON</button>
           </div>
 
           <div class="subtab-panel" id="dossierPanel-contacts"></div>
@@ -182,26 +169,26 @@
           <div class="subtab-panel" id="dossierPanel-sources" hidden></div>
           <div class="subtab-panel" id="dossierPanel-raw" hidden>
             <div class="raw-head">
-              <span class="row-sub">Struktur lengkap JSON hasil investigasi</span>
+              <span class="row-sub">Data JSON mentah</span>
               <button type="button" class="btn btn-secondary btn-sm" id="copyRawJsonBtn">Salin JSON</button>
             </div>
             <pre class="raw-pre mono-text" id="deepRawJson"></pre>
           </div>
         </section>
 
-        <!-- Saved Deep Investigation History -->
-        <section class="data-card" aria-label="Riwayat investigasi mendalam">
+        <!-- Saved Search History -->
+        <section class="data-card" aria-label="Riwayat pencarian">
           <div class="panel-header-bar">
             <div>
-              <h2>Riwayat Eksplorasi Terakhir</h2>
-              <p class="card-copy" id="invCountLabel">Belum ada riwayat eksplorasi tersimpan</p>
+              <h2>Riwayat Pencarian</h2>
+              <p class="card-copy" id="invCountLabel">Belum ada riwayat tersimpan</p>
             </div>
             <button type="button" class="btn-subtle" id="refreshInvBtn">Muat Ulang</button>
           </div>
 
           <div class="state-panel" id="invEmptyState">
-            <p class="state-heading">Mulai dari kotak pencarian di atas</p>
-            <p class="state-copy">Setiap hasil investigasi otomatis tersimpan di SQLite lokal agar bisa dibuka ulang kapan saja atau diekspor ke Excel multi-sheet dan JSON.</p>
+            <p class="state-heading">Belum ada riwayat</p>
+            <p class="state-copy">Hasil pencarian disimpan otomatis di database SQLite lokal dan bisa diekspor ke Excel atau JSON.</p>
           </div>
 
           <div class="inv-grid" id="invHistoryGrid" hidden></div>
@@ -253,13 +240,7 @@
           </div>
 
           <div class="launcher-foot">
-            <div class="preset-strip" role="group" aria-label="Pilih contoh kategori cepat">
-              <span class="preset-hint">Contoh cepat:</span>
-              <button type="button" class="preset-btn" data-preset="Kafe &amp; Restoran">Kafe</button>
-              <button type="button" class="preset-btn" data-preset="Klinik Kecantikan">Klinik</button>
-              <button type="button" class="preset-btn" data-preset="Kontraktor Bangunan">Kontraktor</button>
-              <button type="button" class="preset-btn" data-preset="Bengkel Mobil">Bengkel</button>
-            </div>
+            <span class="preset-hint">Pisahkan banyak kota dengan koma, misalnya Bandung, Surabaya.</span>
 
             <button
               type="button"
@@ -327,16 +308,28 @@
               <span>Punya Email</span>
               <strong class="mono-text" id="statWithEmail">0</strong>
             </button>
+            <button type="button" class="seg-btn" id="fltHasWebsite" aria-pressed="false">
+              <span>Punya Website</span>
+              <strong class="mono-text" id="statWithWeb">0</strong>
+            </button>
             <button type="button" class="seg-btn" id="fltNoWebsite" aria-pressed="false">
               <span>Tanpa Website</span>
               <strong class="mono-text" id="statNoWeb">0</strong>
+            </button>
+            <button type="button" class="seg-btn" id="fltHasSocial" aria-pressed="false">
+              <span>Punya Medsos</span>
+              <strong class="mono-text" id="statWithSocial">0</strong>
+            </button>
+            <button type="button" class="seg-btn" id="fltHighRated" aria-pressed="false">
+              <span>Rating &ge; 4.5</span>
+              <strong class="mono-text" id="statHighRated">0</strong>
             </button>
           </div>
 
           <div class="toolbar-row">
             <div class="toolbar-search">
-              <label for="fltSearch" class="sr-only">Cari nama bisnis, alamat, kontak, atau catatan</label>
-              <input id="fltSearch" type="search" placeholder="Cari bisnis, alamat, kontak, atau catatan... (tekan /)">
+              <label for="fltSearch" class="sr-only">Cari nama bisnis, kategori, alamat, kontak, website, atau catatan</label>
+              <input id="fltSearch" type="search" placeholder="Cari bisnis, kategori, alamat, kontak, web, catatan... (tekan /)">
             </div>
 
             <div class="toolbar-select">
@@ -347,10 +340,19 @@
             </div>
 
             <div class="toolbar-select">
+              <label for="fltCategory" class="sr-only">Filter berdasarkan kategori bisnis</label>
+              <select id="fltCategory">
+                <option value="">Semua kategori</option>
+              </select>
+            </div>
+
+            <div class="toolbar-select">
               <label for="fltSort" class="sr-only">Urutkan daftar bisnis</label>
               <select id="fltSort">
                 <option value="newest">Urut: Terbaru</option>
+                <option value="oldest">Urut: Terlama</option>
                 <option value="rating">Urut: Rating tertinggi</option>
+                <option value="rating_asc">Urut: Rating terendah</option>
                 <option value="reviews">Urut: Ulasan terbanyak</option>
                 <option value="name">Urut: Nama A-Z</option>
               </select>
@@ -363,7 +365,7 @@
               aria-expanded="false"
               aria-controls="extraFilterBar"
             >
-              Filter Lainnya
+              Filter Lanjutan
             </button>
 
             <div class="toolbar-exports">
@@ -382,15 +384,53 @@
               </select>
             </div>
             <div class="field">
+              <label for="fltSocialPlatform">Platform Medsos</label>
+              <select id="fltSocialPlatform">
+                <option value="">Semua medsos</option>
+                <option value="instagram">Instagram</option>
+                <option value="facebook">Facebook</option>
+                <option value="tiktok">TikTok</option>
+                <option value="linkedin">LinkedIn</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fltEnrichStatus">Status Enrich Web</label>
+              <select id="fltEnrichStatus">
+                <option value="">Semua status</option>
+                <option value="enriched">Sudah diperkaya</option>
+                <option value="pending">Menunggu enrich</option>
+                <option value="failed">Gagal enrich</option>
+                <option value="skipped">Tanpa website</option>
+              </select>
+            </div>
+            <div class="field">
               <label for="fltMinRating">Rating Minimum</label>
               <input id="fltMinRating" type="number" step="0.1" min="0" max="5" placeholder="0.0">
+            </div>
+            <div class="field">
+              <label for="fltMaxRating">Rating Maksimum</label>
+              <input id="fltMaxRating" type="number" step="0.1" min="0" max="5" placeholder="5.0">
             </div>
             <div class="field">
               <label for="fltMinReviews">Ulasan Minimum</label>
               <input id="fltMinReviews" type="number" step="1" min="0" placeholder="0">
             </div>
-            <div class="field field-end">
-              <button type="button" class="btn btn-ghost" id="resetFiltersBtn">Reset Filter</button>
+            <div class="field">
+              <label for="fltMaxReviews">Ulasan Maksimum</label>
+              <input id="fltMaxReviews" type="number" step="1" min="0" placeholder="Tak terbatas">
+            </div>
+            <div class="extra-filters-foot">
+              <div class="extra-toggles">
+                <label class="switch-inline" for="fltMxValid">
+                  <input id="fltMxValid" type="checkbox" role="switch">
+                  <span>Email MX Valid Saja</span>
+                </label>
+                <label class="switch-inline" for="fltHasNotes">
+                  <input id="fltHasNotes" type="checkbox" role="switch">
+                  <span>Hanya yang Punya Catatan</span>
+                </label>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="resetFiltersBtn">Reset Semua Filter</button>
             </div>
           </div>
 
@@ -411,8 +451,8 @@
           </div>
 
           <div class="state-panel" id="leadsEmptyState" hidden>
-            <p class="state-heading" id="leadsEmptyTitle">Belum ada data tersimpan</p>
-            <p class="state-copy" id="leadsEmptyDesc">Isi Kata Kunci Bisnis dan Kota di atas lalu tekan Mulai Scraping, atau tambah data manual untuk mencoba catatan dan ekspor.</p>
+            <p class="state-heading" id="leadsEmptyTitle">Belum ada data bisnis</p>
+            <p class="state-copy" id="leadsEmptyDesc">Isi kata kunci dan kota di atas lalu klik Mulai Scraping, atau tambah data manual.</p>
             <div class="state-actions">
               <button type="button" class="btn btn-secondary" id="emptyResetBtn" hidden>Reset Filter</button>
               <button type="button" class="btn btn-secondary" id="emptyManualBtn">+ Data Manual</button>
@@ -481,51 +521,51 @@
 
         <section class="dossier-card" id="peopleResultCard" aria-live="polite" hidden>
           <div id="peopleLoadingState" class="state-panel" hidden>
-            <p class="state-heading">Menelusuri sumber profil publik...</p>
-            <p class="state-copy">Memeriksa API publik GitHub, DEV Community, Gravatar, ketersediaan handle lintas platform, serta struktur tim website.</p>
+            <p class="state-heading">Mencari profil publik...</p>
+            <p class="state-copy">Memeriksa akun sosial, GitHub, Gravatar, dan tim website.</p>
           </div>
 
           <div id="peopleErrorState" class="state-panel is-error" hidden>
-            <p class="state-heading">Penelusuran gagal</p>
+            <p class="state-heading">Pencarian gagal</p>
             <p class="state-copy" id="peopleErrorText"></p>
           </div>
 
           <div id="peopleResultContent" hidden>
             <div class="dossier-head">
               <div>
-                <span class="sheet-kicker" id="dossierMeta">Ringkasan Profil Publik</span>
+                <span class="sheet-kicker" id="dossierMeta">Profil Publik</span>
                 <h2 id="dossierName">Nama Profil</h2>
                 <p class="card-copy" id="dossierBio"></p>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" id="saveDossierBtn">Simpan ke Koleksi</button>
+              <button type="button" class="btn btn-primary btn-sm" id="saveDossierBtn">Simpan</button>
             </div>
 
             <div class="dossier-meta-bar" id="dossierContactsBar"></div>
 
             <div class="dossier-section" id="dossierPlatformsSection" hidden>
               <div class="dossier-section-head">
-                <h3>Jejak Handle Lintas Platform</h3>
+                <h3>Akun Ditemukan</h3>
                 <div class="chip-inline" role="group" aria-label="Saring status platform">
                   <button type="button" class="preset-btn is-selected" data-plat-filter="all">Semua</button>
-                  <button type="button" class="preset-btn" data-plat-filter="found">Ditemukan</button>
-                  <button type="button" class="preset-btn" data-plat-filter="restricted">Perlu Cek Manual</button>
+                  <button type="button" class="preset-btn" data-plat-filter="found">Terverifikasi</button>
+                  <button type="button" class="preset-btn" data-plat-filter="restricted">Cek Manual</button>
                 </div>
               </div>
               <div class="platform-grid" id="dossierPlatformsGrid"></div>
             </div>
 
             <div class="dossier-section" id="dossierEmailPatternsSection" hidden>
-              <h3>Pola Email Korporat (klik untuk menyalin)</h3>
+              <h3>Pola Email Korporat</h3>
               <div class="copy-chip-grid" id="dossierEmailPatterns"></div>
             </div>
 
             <div class="dossier-section" id="dossierTeamSection" hidden>
-              <h3>Profil Publik Ditemukan di Website</h3>
+              <h3>Tim dari Website</h3>
               <div class="team-list" id="dossierTeamList"></div>
             </div>
 
             <div class="dossier-section" id="dossierSearchLinksSection" hidden>
-              <h3>Penelusuran Lanjutan di Sumber Publik</h3>
+              <h3>Tautan Pencarian</h3>
               <div class="copy-chip-grid" id="dossierSearchLinks"></div>
             </div>
           </div>
@@ -584,7 +624,7 @@
         <div class="dual-grid">
           <form class="surface-card" id="settingsForm" novalidate>
             <h2>Kecepatan Scraper &amp; Proxy</h2>
-            <p class="card-copy">Setelan bawaan sudah aman untuk pemakaian pribadi. Atur jeda sedikit lebih panjang saat mengambil banyak kota sekaligus.</p>
+            <p class="card-copy">Atur jeda permintaan, jumlah worker paralel, dan proxy bila diperlukan.</p>
 
             <div class="field">
               <label for="setProxies">Daftar Proxy HTTP / SOCKS5 (opsional, satu per baris)</label>
@@ -628,8 +668,8 @@
           </form>
 
           <section class="surface-card" aria-label="Kelola database lokal">
-            <h2>Database Lokal &amp; Backup</h2>
-            <p class="card-copy">Seluruh hasil eksplorasi mendalam, data bisnis, dan profil tersimpan di komputermu dalam satu file SQLite tanpa biaya berlangganan.</p>
+            <h2>Database &amp; Backup</h2>
+            <p class="card-copy">Semua data eksplorasi, bisnis, profil, dan riwayat job disimpan lokal di satu file SQLite.</p>
 
             <div class="path-well">
               <span class="path-label">Lokasi File SQLite</span>
@@ -642,21 +682,12 @@
             </div>
 
             <div class="confirm-box" id="confirmResetBox" hidden>
-              <p>Hapus seluruh data eksplorasi, bisnis, profil tersimpan, dan riwayat job di database lokal? Unduh backup terlebih dahulu jika masih diperlukan.</p>
+              <p>Hapus seluruh data di database lokal? Unduh backup terlebih dahulu jika masih diperlukan.</p>
               <div class="state-actions">
                 <button type="button" class="btn btn-secondary btn-sm" id="cancelResetBtn">Batal</button>
                 <button type="button" class="btn btn-danger btn-sm" id="confirmResetBtn">Ya, Hapus Semua</button>
               </div>
             </div>
-
-            <details class="tips-box">
-              <summary>Pintasan keyboard &amp; panduan cepat</summary>
-              <ol class="tips-list">
-                <li>Di tab <code>Eksplorasi</code>, ketik domain, email, <code>@username</code>, IP, nomor HP, atau topik apa saja untuk menggali data sampai ke akar.</li>
-                <li>Tekan <code>Ctrl+K</code> kapan saja untuk membuka Pencarian Cepat lintas Bisnis, Profil, dan navigasi menu.</li>
-                <li>Tekan <code>/</code> untuk langsung fokus ke kotak pencarian pada tab aktif.</li>
-              </ol>
-            </details>
           </section>
         </div>
       </section>
@@ -819,6 +850,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=20261208c" defer></script>
 </body>
 </html>

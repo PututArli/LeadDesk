@@ -76,7 +76,15 @@ class JobManager:
     async def _broadcast_job(self, job_id: int) -> None:
         job = self.repo.get_job(job_id)
         if job:
-            await self.emit("job_update", {"job": serialize_job(job), "stats": self.repo.get_stats()})
+            await self.emit(
+                "job_update",
+                {
+                    "job": serialize_job(job),
+                    "stats": self.repo.get_stats(),
+                    "cities": self.repo.list_cities(),
+                    "categories": self.repo.list_categories(),
+                },
+            )
 
     def start_scrape_job(self, job_id: int) -> None:
         active_id = self.get_active_job_id()
@@ -368,7 +376,7 @@ class JobManager:
 
         queue = self.subscribe()
         try:
-            yield f"data: {json.dumps({'type': 'connected', 'stats': self.repo.get_stats()})}\n\n"
+            yield f"data: {json.dumps({'type': 'connected', 'stats': self.repo.get_stats(), 'cities': self.repo.list_cities(), 'categories': self.repo.list_categories()}, ensure_ascii=False)}\n\n"
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15.0)

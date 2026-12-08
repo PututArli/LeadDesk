@@ -125,3 +125,87 @@ def test_smart_filters_favorites_notes_and_stats(tmp_path):
     bandung_wa, _ = repo.query_leads(LeadFilter(city="Bandung", has_whatsapp=True))
     assert len(bandung_wa) == 1
     assert bandung_wa[0].business_name == "Kontraktor Beta"
+
+
+def test_extended_business_filters_and_api(tmp_path):
+    from fastapi.testclient import TestClient
+    from leaddesk.main import create_app
+
+    app = create_app(db_path=tmp_path / "ext_filters.db")
+    repo = app.state.repo
+
+    kafe, _ = repo.upsert_lead(
+        {
+            "business_name": "Kopi Senja",
+            "category": "Kafe",
+            "city": "Bandung",
+            "rating": 4.8,
+            "review_count": 210,
+            "phone_raw": "08123450001",
+            "website_url": "https://kopisenja.id",
+            "emails": ["halo@kopisenja.id"],
+        }
+    )
+    repo.update_lead_enrichment(
+        lead_id=kafe.id,
+        emails=["halo@kopisenja.id"],
+        email_mx_valid=True,
+        whatsapp_url="https://wa.me/628123450001",
+        instagram_url="https://instagram.com/kopisenja",
+        facebook_url="",
+        tiktok_url="",
+        linkedin_url="",
+        status="enriched",
+    )
+    repo.update_lead_meta(kafe.id, notes="Potensi kerjasama")
+
+    bengkel, _ = repo.upsert_lead(
+        {
+            "business_name": "Bengkel Cepat",
+            "category": "Bengkel",
+            "city": "Surabaya",
+            "rating": 3.7,
+            "review_count": 15,
+            "phone_raw": "08123450002",
+            "website_url": "",
+        }
+    )
+
+    with TestClient(app) as client:
+        st = client.get("/api/stats").json()
+        assert st["stats"]["with_website"] == 1
+        assert st["stats"]["with_social"] == 1
+        assert st["stats"]["high_rated"] == 1
+        assert set(st["categories"]) == {"Bengkel", "Kafe"}
+
+        assert client.get("/api/leads?category=Kafe").json()["total"] == 1
+        assert client.get("/api/leads?has_website=true").json()["total"] == 1
+        assert client.get("/api/leads?has_social=true&social_platform=instagram").json()["total"] == 1
+        assert client.get("/api/leads?social_platform=tiktok").json()["total"] == 0
+        assert client.get("/api/leads?mx_valid_only=true&has_notes=true").json()["total"] == 1
+        assert client.get("/api/leads?max_rating=4.0&max_reviews=30").json()["items"][0]["id"] == bengkel.id
+        assert client.get("/api/leads?enrichment_status=enriched").json()["total"] == 1
+
+        exp = client.get("/api/export/xlsx?category=Kafe&has_social=true")
+        assert exp.status_code == 200
+        assert "kafe" in exp.headers["content-disposition"].lower()
+        assert "punya-medsos" in exp.headers["content-disposition"].lower()
+
+        # Lead with Instagram URL listed as Google Maps website automatically counts as social
+        ig_only, _ = repo.upsert_lead(
+            {
+                "business_name": "Warung IG",
+                "category": "Kuliner",
+                "city": "Samarinda",
+                "website_url": "https://www.instagram.com/warung_ig/",
+            }
+        )
+        assert ig_only.instagram_url == "https://www.instagram.com/warung_ig/"
+        assert client.get("/api/leads?has_social=true&social_platform=instagram").json()["total"] == 2
+        assert client.get("/api/leads?enrichment_status=skipped").json()["total"] == 1
+        assert client.get("/api/leads?enrichment_status=no_website").json()["total"] == 1
+
+        st2 = client.get("/api/stats").json()["stats"]
+        assert st2["with_website"] + st2["without_website"] == st2["total_leads"]
+        assert client.get("/api/leads?has_website=true").json()["total"] == st2["with_website"]
+        assert client.get("/api/leads?no_website=true").json()["total"] == st2["without_website"]

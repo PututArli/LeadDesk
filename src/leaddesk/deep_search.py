@@ -34,6 +34,10 @@ from leaddesk.people_finder import (
     extract_people_from_html,
     generate_corporate_email_candidates,
     normalize_handle,
+    parse_ddg_html_results,
+    parse_person_query_context,
+    score_person_match,
+    search_web_multi,
 )
 from leaddesk.scraper_maps import pick_user_agent
 from leaddesk.validator import (
@@ -389,37 +393,22 @@ def inspect_tls_certificate(hostname: str, timeout: float = 4.0) -> dict[str, An
         return {"available": False, "error": str(exc), "san_domains": []}
 
 
-def parse_ddg_html_results(html: str, limit: int = 8) -> list[dict[str, str]]:
-    """Parse DuckDuckGo HTML search page into structured title, URL, and snippet items."""
-    if not html:
-        return []
-    soup = BeautifulSoup(html, "html.parser")
-    results: list[dict[str, str]] = []
-    seen_urls: set[str] = set()
-
-    for block in soup.select(".result, .results_links"):
-        link = block.select_one("a.result__a, a.result-link")
-        if not link or not link.get("href"):
-            continue
-        href = str(link["href"]).strip()
-        if "duckduckgo.com/l/?" in href:
-            uddg = parse_qs(urlparse(href).query).get("uddg", [])
-            if uddg:
-                href = unquote(uddg[0])
-        if not href.startswith(("http://", "https://")) or href in seen_urls:
-            continue
-        seen_urls.add(href)
-        snippet_node = block.select_one(".result__snippet, .result-snippet")
-        results.append(
-            {
-                "title": link.get_text(" ", strip=True)[:140],
-                "url": href,
-                "snippet": snippet_node.get_text(" ", strip=True)[:280] if snippet_node else "",
-            }
-        )
-        if len(results) >= limit:
-            break
-    return results
+def is_wikipedia_relevant(
+    query: str,
+    title: str,
+    description: str = "",
+    extract: str = "",
+    strict_person: bool = False,
+) -> bool:
+    """Reject unrelated Wikipedia hits when searching ordinary non-famous people or specific queries."""
+    if not title:
+        return False
+    score, _, _ = score_person_match(
+        target_name=query,
+        candidate_title=title,
+        candidate_bio=f"{description} {extract[:240]}",
+    )
+    return score >= (54 if strict_person else 42)
 
 
 def extract_page_metadata(html: str, url: str) -> dict[str, Any]:
@@ -877,10 +866,16 @@ class DeepSearchEngine:
         on_progress: ProgressCallback | None,
     ) -> dict[str, Any]:
         handle = normalize_handle(raw)
-        await self._step(on_progress, "username_scan", f"Memindai keberadaan handle @{handle} lintas 9 platform publik")
-        finder = PeopleFinder()
+        await self._step(
+            on_progress,
+            "username_scan",
+            f"Memindai @{handle} dan variasi username dekatnya lintas platform publik & indeks web...",
+        )
+        finder = PeopleFinder(timeout_sec=self.timeout_sec)
         people_res = await finder.lookup(username=handle, check_mx=True)
         summary = people_res.get("summary") or {}
+        all_platforms = people_res.get("platforms") or []
+        verified_platforms = [p for p in all_platforms if p.get("status") == "found"]
 
         blog_url = summary.get("website_url") or ""
         contacts: dict[str, Any] = {
@@ -888,38 +883,57 @@ class DeepSearchEngine:
             "primary_email": summary.get("primary_email") or "",
             "email_mx_valid": summary.get("email_mx_valid"),
             "website_url": blog_url,
+            "whatsapp_url": summary.get("whatsapp_url") or "",
+            "instagram_url": summary.get("instagram_url") or "",
+            "facebook_url": summary.get("facebook_url") or "",
+            "tiktok_url": summary.get("tiktok_url") or "",
+            "linkedin_url": summary.get("linkedin_url") or "",
         }
-        tech_extra: dict[str, Any] = {}
+        tech_extra: dict[str, Any] = {
+            "platforms_checked_count": len(all_platforms),
+        }
         if blog_url:
             await self._step(on_progress, "blog_chain", f"Menemukan website pribadi ({blog_url}), memperkaya kontak & stack...")
             enrich_res = await WebsiteEnricher(timeout_sec=7.0).enrich_url(blog_url, check_mx=True)
             contacts["emails"] = prioritize_emails(contacts["emails"] + enrich_res.emails)
             contacts["primary_email"] = contacts["emails"][0] if contacts["emails"] else ""
-            contacts["whatsapp_url"] = enrich_res.whatsapp_url
-            contacts["instagram_url"] = enrich_res.instagram_url
-            contacts["linkedin_url"] = enrich_res.linkedin_url
+            contacts["whatsapp_url"] = contacts["whatsapp_url"] or enrich_res.whatsapp_url
+            contacts["instagram_url"] = contacts["instagram_url"] or enrich_res.instagram_url
+            contacts["linkedin_url"] = contacts["linkedin_url"] or enrich_res.linkedin_url
             tech_extra["linked_website_pages"] = enrich_res.pages_checked
+
+        top_conf = int(summary.get("top_confidence") or 0)
+        summary_text = summary.get("bio") or (
+            f"Ditemukan {len(verified_platforms)} profil publik terverifikasi untuk @{handle}."
+            if verified_platforms
+            else f"Belum ditemukan profil publik terverifikasi untuk @{handle}. Coba tambahkan nama lengkap atau gunakan tautan pencarian di tab Sumber & Tautan."
+        )
 
         return {
             "headline": summary.get("full_name") or f"@{handle}",
-            "summary": summary.get("bio") or f"Ditemukan {summary.get('platforms_found_count', 0)} profil publik untuk handle @{handle}.",
+            "summary": summary_text,
             "key_facts": [
                 {"label": "Handle", "value": f"@{handle}"},
                 {"label": "Nama Terdeteksi", "value": summary.get("full_name") or "-"},
-                {"label": "Platform Ditemukan", "value": str(summary.get("platforms_found_count", 0))},
-                {"label": "Perusahaan", "value": summary.get("company") or "-"},
-                {"label": "Lokasi", "value": summary.get("location") or "-"},
+                {"label": "Akun Terverifikasi", "value": str(len(verified_platforms))},
+                {"label": "Skor Kecocokan Tertinggi", "value": f"{top_conf}%" if top_conf else "-"},
+                {"label": "Perusahaan / Lokasi", "value": " / ".join(x for x in (summary.get("company"), summary.get("location")) if x) or "-"},
                 {"label": "Website / Blog", "value": blog_url or "-"},
             ],
             "technical": tech_extra,
             "contacts": contacts,
             "people": [],
-            "platforms": people_res.get("platforms") or [],
-            "web_results": [],
+            "platforms": verified_platforms,
+            "web_results": people_res.get("news_articles") or [],
             "search_links": people_res.get("search_links") or [],
         }
 
-    async def _fetch_wikipedia(self, client: httpx.AsyncClient, query: str) -> dict[str, Any]:
+    async def _fetch_wikipedia(
+        self,
+        client: httpx.AsyncClient,
+        query: str,
+        strict_person: bool = False,
+    ) -> dict[str, Any]:
         wiki_headers = {"User-Agent": WIKI_USER_AGENT, "Accept": "application/json"}
 
         async def fetch_lang(lang: str) -> dict[str, Any]:
@@ -930,7 +944,7 @@ class DeepSearchEngine:
                         "action": "query",
                         "list": "search",
                         "srsearch": query,
-                        "srlimit": 1,
+                        "srlimit": 2,
                         "format": "json",
                     },
                     headers=wiki_headers,
@@ -939,22 +953,33 @@ class DeepSearchEngine:
                 if search.status_code != 200:
                     return {}
                 hits = (search.json().get("query") or {}).get("search") or []
-                if not hits:
-                    return {}
-                title = hits[0]["title"]
-                summary_resp = await client.get(
-                    f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote_plus(title.replace(' ', '_'))}",
-                    headers=wiki_headers,
-                    timeout=5.0,
-                )
-                if summary_resp.status_code == 200:
+                for hit in hits[:2]:
+                    title = hit.get("title") or ""
+                    if not title:
+                        continue
+                    summary_resp = await client.get(
+                        f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote_plus(title.replace(' ', '_'))}",
+                        headers=wiki_headers,
+                        timeout=5.0,
+                    )
+                    if summary_resp.status_code != 200:
+                        continue
                     s = summary_resp.json()
-                    if s.get("extract"):
+                    extract = s.get("extract") or ""
+                    desc = s.get("description") or ""
+                    resolved_title = s.get("title", title)
+                    if extract and is_wikipedia_relevant(
+                        query=query,
+                        title=resolved_title,
+                        description=desc,
+                        extract=extract,
+                        strict_person=strict_person,
+                    ):
                         return {
                             "lang": lang.upper(),
-                            "title": s.get("title", title),
-                            "description": s.get("description", ""),
-                            "extract": s.get("extract", ""),
+                            "title": resolved_title,
+                            "description": desc,
+                            "extract": extract,
                             "url": ((s.get("content_urls") or {}).get("desktop") or {}).get("page", ""),
                         }
             except Exception:
@@ -970,68 +995,89 @@ class DeepSearchEngine:
         return primary
 
     async def _fetch_web_search(self, client: httpx.AsyncClient, query: str) -> list[dict[str, str]]:
-        try:
-            resp = await client.post(
-                "https://html.duckduckgo.com/html/",
-                data={"q": query, "kl": "id-id"},
-                headers={
-                    **self._headers(),
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Referer": "https://html.duckduckgo.com/",
-                },
-                timeout=8.0,
-            )
-            if resp.status_code == 200:
-                return parse_ddg_html_results(resp.text, limit=8)
-        except Exception:
-            pass
-        return []
+        return await search_web_multi(client, query, limit=8, headers=self._headers())
 
     async def _investigate_person(
         self,
         raw: str,
         on_progress: ProgressCallback | None,
     ) -> dict[str, Any]:
-        clean = re.sub(r"^(?:person|orang|profil):", "", raw, flags=re.IGNORECASE).strip() or raw
+        clean_name, extra_ctx = parse_person_query_context(raw)
+        clean_name = clean_name or raw
+        city_ctx = extra_ctx[0] if len(extra_ctx) >= 1 else ""
+        company_ctx = extra_ctx[1] if len(extra_ctx) >= 2 else ""
+
         await self._step(
             on_progress,
             "person_osint",
-            f"Menelusuri jejak publik '{clean}' di GitHub, Wikidata, Wikipedia, Bluesky, StackOverflow, OpenAlex, Linktree, sosmed & berita...",
+            f"Mencari & memverifikasi identitas '{clean_name}' lintas Instagram, LinkedIn, TikTok, Facebook, X, YouTube, GitHub, Bluesky, OpenAlex & indeks web...",
         )
         finder = PeopleFinder(timeout_sec=self.timeout_sec)
+        web_q = f'"{clean_name}"' + (f" {' '.join(extra_ctx)}" if extra_ctx else "")
         async with httpx.AsyncClient(
             headers=self._headers(),
             follow_redirects=True,
             timeout=httpx.Timeout(self.timeout_sec),
         ) as client:
-            people_res, wiki = await asyncio.gather(
-                finder.lookup(full_name=clean, check_mx=True),
-                self._fetch_wikipedia(client, clean),
+            people_res, wiki, raw_web = await asyncio.gather(
+                finder.lookup(
+                    full_name=clean_name,
+                    city=city_ctx,
+                    company=company_ctx,
+                    check_mx=True,
+                    require_human_wikidata=True,
+                ),
+                self._fetch_wikipedia(client, clean_name, strict_person=True),
+                self._fetch_web_search(client, web_q),
             )
 
         summary = people_res.get("summary") or {}
-        platforms = people_res.get("platforms") or []
-        news = people_res.get("news_articles") or []
+        verified_platforms = [p for p in (people_res.get("platforms") or []) if p.get("status") == "found"]
+        news = list(people_res.get("news_articles") or [])
         academics = people_res.get("academic_profiles") or []
         wikidata = people_res.get("wikidata") or {}
-        found_count = int(summary.get("platforms_found_count") or 0)
+        found_count = len(verified_platforms)
+        top_conf = int(summary.get("top_confidence") or 0)
 
-        headline = summary.get("full_name") or wiki.get("title") or clean
-        summary_text = (
-            wiki.get("extract")
-            or summary.get("bio")
-            or f"Ditemukan {found_count} akun/profil publik, {len(news)} berita, dan {len(academics)} profil akademik untuk '{clean}'."
-        )
+        # Keep only web results that genuinely match this person's name/context
+        seen_urls = {item.get("url", "") for item in news}
+        for item in raw_web:
+            u = item.get("url") or ""
+            if not u or u in seen_urls:
+                continue
+            sc, _, _ = score_person_match(
+                target_name=clean_name,
+                candidate_title=item.get("title", ""),
+                candidate_url=u,
+                candidate_bio=item.get("snippet", ""),
+                context_terms=extra_ctx,
+            )
+            if sc >= 48:
+                seen_urls.add(u)
+                news.append(item)
+
+        headline = summary.get("full_name") or wiki.get("title") or clean_name
+        if found_count > 0 or wiki or news or academics:
+            summary_text = (
+                wiki.get("extract")
+                or summary.get("bio")
+                or f"Ditemukan {found_count} akun terverifikasi (skor tertinggi {top_conf}%), {len(news)} rujukan web/berita, dan {len(academics)} profil akademik untuk '{clean_name}'."
+            )
+        else:
+            summary_text = (
+                f"Belum ditemukan akun publik terverifikasi yang cocok akurat untuk '{clean_name}'. "
+                "Tips: tambahkan kota, kampus, atau instansi setelah koma (misal: 'Nama Lengkap, Bandung') atau gunakan tautan pencarian terarah di tab Sumber & Tautan."
+            )
 
         return {
             "headline": headline,
             "summary": summary_text,
             "key_facts": [
-                {"label": "Nama Target", "value": clean},
-                {"label": "Handle Terdeteksi", "value": f"@{summary['username']}" if summary.get("username") else "-"},
-                {"label": "Akun & Sosmed Ditemukan", "value": str(found_count)},
-                {"label": "Organisasi / Instansi", "value": summary.get("company") or "-"},
-                {"label": "Berita Publik", "value": str(len(news))},
+                {"label": "Nama Target", "value": clean_name + (f" ({', '.join(extra_ctx)})" if extra_ctx else "")},
+                {"label": "Handle Terdekat", "value": f"@{summary['username']}" if summary.get("username") else "-"},
+                {"label": "Akun Terverifikasi", "value": str(found_count)},
+                {"label": "Skor Kecocokan Tertinggi", "value": f"{top_conf}%" if top_conf else "Belum cocok"},
+                {"label": "Rujukan Web & Berita", "value": str(len(news))},
                 {"label": "Profil Akademik", "value": str(len(academics))},
             ],
             "technical": {
@@ -1052,10 +1098,12 @@ class DeepSearchEngine:
                 "linkedin_url": summary.get("linkedin_url") or "",
             },
             "people": people_res.get("website_team") or [],
-            "platforms": platforms,
+            "platforms": verified_platforms,
             "web_results": news,
-            "search_links": people_res.get("search_links") or build_public_search_links(full_name=clean),
-            "maps_escalation_hint": clean,
+            "search_links": people_res.get("search_links") or build_public_search_links(
+                full_name=clean_name, company=company_ctx, city=city_ctx
+            ),
+            "maps_escalation_hint": clean_name,
         }
 
     async def _investigate_topic(
@@ -1063,10 +1111,15 @@ class DeepSearchEngine:
         raw: str,
         on_progress: ProgressCallback | None,
     ) -> dict[str, Any]:
+        clean_target, extra_ctx = parse_person_query_context(raw)
+        clean_target = clean_target or raw
+        city_ctx = extra_ctx[0] if len(extra_ctx) >= 1 else ""
+        company_ctx = extra_ctx[1] if len(extra_ctx) >= 2 else ""
+
         await self._step(
             on_progress,
             "multi_source",
-            f"Menggali sumber global (Wikipedia EN/ID, Wikidata, berita dunia, HDX/Zenodo dataset, Crossref & sosmed) untuk '{raw}'...",
+            f"Menggali sumber global & verifikasi entitas (Indeks web, sosmed terverifikasi, Wikipedia, Wikidata, berita, HDX/Zenodo & Crossref) untuk '{raw}'...",
         )
         finder = PeopleFinder(timeout_sec=self.timeout_sec)
         async with httpx.AsyncClient(
@@ -1075,9 +1128,15 @@ class DeepSearchEngine:
             timeout=httpx.Timeout(self.timeout_sec),
         ) as client:
             wiki, web_results, people_res, hdx_files, zenodo_files, crossref_docs = await asyncio.gather(
-                self._fetch_wikipedia(client, raw),
+                self._fetch_wikipedia(client, clean_target, strict_person=False),
                 self._fetch_web_search(client, raw),
-                finder.lookup(full_name=raw, check_mx=False),
+                finder.lookup(
+                    full_name=clean_target,
+                    city=city_ctx,
+                    company=company_ctx,
+                    check_mx=False,
+                    require_human_wikidata=False,
+                ),
                 search_hdx_datasets(client, raw, rows=4),
                 search_zenodo_records(client, raw, size=4),
                 search_crossref_works(client, raw, rows=4),
@@ -1087,7 +1146,10 @@ class DeepSearchEngine:
         news = people_res.get("news_articles") or []
         academics = people_res.get("academic_profiles") or []
         wikidata = people_res.get("wikidata") or {}
-        platforms = people_res.get("platforms") or []
+        platforms = [
+            p for p in (people_res.get("platforms") or [])
+            if p.get("status") == "found" and int(p.get("confidence") or 0) >= 48
+        ]
         direct_files = list(hdx_files) + list(zenodo_files)
 
         # Combine web search + Google News (Global+ID) + Crossref publications cleanly
@@ -1102,7 +1164,7 @@ class DeepSearchEngine:
         crawl_targets = [
             r["url"]
             for r in web_results
-            if not any(skip in r["url"].lower() for skip in ("wikipedia.org", "youtube.com", "facebook.com", "instagram.com"))
+            if not any(skip in r["url"].lower() for skip in ("wikipedia.org", "youtube.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com"))
         ][:2]
         if not crawl_targets and summary_p.get("website_url"):
             crawl_targets = [summary_p["website_url"]]
@@ -1149,12 +1211,16 @@ class DeepSearchEngine:
         if merged_emails:
             mx_valid = await asyncio.to_thread(check_email_mx, merged_emails[0])
 
-        found_plat_count = int(summary_p.get("platforms_found_count") or 0)
+        found_plat_count = len(platforms)
         headline = wiki.get("title") or summary_p.get("full_name") or raw
         summary = (
             wiki.get("extract")
             or summary_p.get("bio")
-            or (merged_web[0]["snippet"] if merged_web else f"Ditemukan {found_plat_count} profil publik dan {len(merged_web)} referensi berita/web untuk '{raw}'.")
+            or (
+                merged_web[0]["snippet"]
+                if merged_web and merged_web[0].get("snippet")
+                else f"Ditemukan {found_plat_count} akun terverifikasi dan {len(merged_web)} referensi berita/web untuk '{raw}'."
+            )
         )
 
         return {
@@ -1163,7 +1229,7 @@ class DeepSearchEngine:
             "key_facts": [
                 {"label": "Target Global", "value": raw},
                 {"label": "Referensi Wiki", "value": f"{wiki['title']} ({wiki['lang']})" if wiki else "Tidak ada artikel langsung"},
-                {"label": "Akun & Sosmed Ditemukan", "value": str(found_plat_count)},
+                {"label": "Akun Terverifikasi", "value": str(found_plat_count)},
                 {"label": "Berita & Publikasi", "value": str(len(merged_web))},
                 {"label": "Dataset / File Langsung", "value": str(len(direct_files))},
                 {"label": "Profil Akademik", "value": str(len(academics))},
@@ -1187,6 +1253,8 @@ class DeepSearchEngine:
             "people": people,
             "platforms": platforms,
             "web_results": merged_web,
-            "search_links": people_res.get("search_links") or build_public_search_links(full_name=raw),
-            "maps_escalation_hint": raw,
+            "search_links": people_res.get("search_links") or build_public_search_links(
+                full_name=clean_target, company=company_ctx, city=city_ctx
+            ),
+            "maps_escalation_hint": clean_target,
         }
